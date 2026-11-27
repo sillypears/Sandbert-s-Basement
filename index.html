@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sandbert's Basement</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --line: #2a313b; --text: #e6e9ee;
+    --muted: #8c95a3; --stage: #3a4350; --stage-edge: #7d8899; --plat: #9aa6b8;
+    --p1: #ff6b5b; --p2: #4fa3ff; --p3: #ffd34f; --p4: #5fd38d;
+    --btn: #252b34; --btn-on: #e6e9ee; --accent: #ffd34f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  /* three columns: brand | file name (centred on the page) | clock + buttons */
+  header { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; gap: 12px;
+    align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line);
+    background: var(--panel); }
+  header .brand { justify-self: start; }
+  header .right { justify-self: end; display: flex; gap: 12px; align-items: center; white-space: nowrap; }
+  header .right button, header .right .loadbtn { white-space: nowrap; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  .brand { display: flex; flex-direction: column; gap: 1px; }
+  .support { font-size: 11px; color: var(--muted); }
+  .support em { color: var(--accent); font-style: italic; font-weight: 600; }
+  header .file { color: var(--muted); font-size: 12px; overflow: hidden; text-align: center;
+    text-overflow: ellipsis; white-space: nowrap; max-width: 32vw; justify-self: center; }
+  .clock { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; }
+  .frameinfo { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+  label.loadbtn, button, select { background: var(--btn); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit;
+    cursor: pointer; }
+  button:hover, label.loadbtn:hover { border-color: var(--muted); }
+  #stage { flex: 1; position: relative; min-height: 240px; }
+  canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #drop { position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; color: var(--muted); text-align: center; padding: 16px; }
+  #drop.hidden { display: none; }
+  #drop .box { border: 2px dashed var(--line); border-radius: 12px; padding: 32px 40px; }
+  #hud { display: flex; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--line);
+    background: var(--panel); flex-wrap: wrap; justify-content: center; }
+  .pcard { display: flex; gap: 12px; align-items: center; padding: 8px 12px;
+    border: 1px solid var(--line); border-radius: 10px; min-width: 300px; }
+  .pinfo { min-width: 104px; }
+  .pname { font-weight: 600; }
+  .pchar { color: var(--muted); font-size: 12px; }
+  .pdmg { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stocks { display: flex; gap: 4px; margin-top: 2px; }
+  .stocks i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .pcard canvas { width: 168px; height: 84px; }
+  .btns { display: grid; grid-template-columns: repeat(3, auto); gap: 3px; }
+  .btns span { font-size: 10px; padding: 2px 5px; border-radius: 4px; background: var(--btn);
+    color: var(--muted); text-align: center; border: 1px solid transparent; min-width: 44px; }
+  .btns span.on { background: var(--btn-on); color: #111; font-weight: 600; }
+  .btns span.press { border-color: var(--accent); }
+  .anim { color: var(--muted); font-size: 11px; max-width: 300px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  #controls { display: flex; gap: 8px; align-items: center; padding: 8px 16px 12px;
+    background: var(--panel); flex-wrap: wrap; }
+  #scrub { flex: 1; min-width: 160px; accent-color: var(--accent); }
+  .hint { color: var(--muted); font-size: 11px; }
+  @media (max-width: 640px) {
+    .pcard { min-width: 0; width: 100%; }
+    header { grid-template-columns: 1fr; }
+    header .brand, header .file, header .right { justify-self: stretch; }
+    header .file { max-width: 100%; text-align: left; }
+    header .right { justify-content: space-between; flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><h1>Sandbert's Basement</h1><div class="support" id="support"></div></div>
+  <span class="file center" id="fname">no replay loaded</span>
+  <div class="right">
+    <span class="frameinfo" id="frameinfo"></span>
+    <span class="clock" id="clock">-:--.--</span>
+    <button id="save" title="Download the decoded compact JSON" disabled>Save JSON</button>
+    <label class="loadbtn">Open replay<input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
+  </div>
+</header>
+<div id="stage">
+  <canvas id="view"></canvas>
+  <div id="drop"><div class="box" id="dropbox">Drop a Rivals 2 replay (<b>.rpl</b>) here<br>
+    <span class="hint">or a compact JSON from <code>python -m rivals_replay compact</code>.
+    Replays are decoded in your browser and never uploaded.<br>
+    Windows: %LOCALAPPDATA%\Rivals2\Saved\Replays</span></div></div>
+</div>
+<div id="hud"></div>
+<div id="controls">
+  <button id="play" title="Space">Play</button>
+  <button id="back" title="Left arrow (Shift = 10)">&#9664; 1</button>
+  <button id="fwd" title="Right arrow (Shift = 10)">1 &#9654;</button>
+  <select id="speed" title="Playback speed">
+    <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
+    <option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
+  </select>
+  <input type="range" id="scrub" min="0" max="0" value="0">
+  <label class="hint"><input type="checkbox" id="follow" checked> follow camera</label>
+  <label class="hint"><input type="checkbox" id="showSil" checked> silhouettes</label>
+  <label class="hint"><input type="checkbox" id="showHurt"> hurtboxes</label>
+  <label class="hint"><input type="checkbox" id="showEcb"> ECB</label>
+  <label class="hint"><input type="checkbox" id="showHit" checked> hitboxes</label>
+  <label class="hint"><input type="checkbox" id="showDI" checked> DI</label>
+  <label class="hint"><input type="checkbox" id="showAnim" checked> animation names</label>
+</div>
+<script src="rivals-replay.js"></script>
+<script src="builds/index.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const css = getComputedStyle(document.documentElement);
+const PCOL = ["--p1", "--p2", "--p3", "--p4"].map((v) => css.getPropertyValue(v).trim());
+const BUTTONS = [ // label, bit-name in input_bits
+  ["A", "attack"], ["B", "special"], ["Strong", "strong"],
+  ["Jump", "jump"], ["Short", "short_hop"], ["Grab", "grab"],
+  ["Shield", "shield"], ["Parry", "parry"], ["D-up", "dpad_up"],
+];
+
+let R = null;          // loaded replay
+let frame = 0, playing = false, last = 0, acc = 0;
+let bitOf = {};        // name -> bit
+
+function load(doc, name) {
+  if (!doc || !String(doc.format || "").startsWith("rivals2-replay-compact/")) {
+    alert("Not a rivals2-replay-compact file"); return;
+  }
+  R = doc;
+  // entities owned by a character (Forsburn's clones) are drawn with the owner's
+  // silhouettes, faded, and get no player card, DI lines or camera weight
+  const byEntity = new Map(R.characters.map((c) => [c.entity, c]));
+  for (const c of R.characters) {
+    const o = c.owner != null ? byEntity.get(c.owner) : null;
+    c.ownerChar = o || null;
+    c.pack = o ? o.character : c.character;
+  }
+  bitOf = {};
+  for (const [b, n] of Object.entries(R.input_bits || {})) bitOf[n.replace(/\?$/, "")] = Number(b);
+  $("fname").textContent = (name || R.file) + "  —  " + (R.stage || "");
+  $("drop").classList.add("hidden");
+  $("save").disabled = false;
+  $("scrub").max = R.frame_count - 1;
+  computeCamera();
+  computeHits();
+  buildHud();
+  setFrame(0);
+  for (const p of new Set(R.characters.map((c) => c.pack))) RR.loadChar(p).then(() => draw());
+}
+
+// ---------------------------------------------------------------- camera
+let cam = { minX: -1500, maxX: 1500, minY: -800, maxY: 1200 };
+let camFull = cam, camTrack = null;
+function computeCamera() {
+  let xs = [], ys = [];
+  for (const p of R.platforms) {
+    const px = p.position ? [p.position[0]] : p.x.filter((v) => v != null);
+    const py = p.position ? [p.position[1]] : p.y.filter((v) => v != null);
+    for (const v of p.vertices) {
+      for (const ox of px) xs.push(ox + v[0]);
+      for (const oy of py) ys.push(oy + v[1]);
+    }
+  }
+  if (!xs.length) { xs = [-1000, 1000]; ys = [0, 600]; }
+  const sMin = Math.min(...xs), sMax = Math.max(...xs), w = sMax - sMin, top = Math.max(...ys);
+  // full-stage view (used when follow is off)
+  camFull = { minX: sMin - w * 0.3, maxX: sMax + w * 0.3, minY: -w * 0.12, maxY: top + w * 0.4 };
+  // follow camera: hard limits around the stage, a minimum view size, both
+  // characters framed with body padding, smoothed forward + backward so
+  // scrubbing gives the same view as playback
+  const hard = { minX: sMin - w * 0.55, maxX: sMax + w * 0.55, minY: -w * 0.45, maxY: top + w * 0.7 };
+  const minW = Math.max(900, w * 0.95), minH = minW * 0.5;
+  const n = R.frame_count, raw = [];
+  for (let f = 0; f < n; f++) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const c of R.characters) {
+      if (c.ownerChar) continue;
+      const x = c.x[f], y = c.y[f];
+      if (x == null || x < hard.minX || x > hard.maxX || y < hard.minY || y > hard.maxY) continue;
+      x0 = Math.min(x0, x - 230); x1 = Math.max(x1, x + 230); y0 = Math.min(y0, y - 120); y1 = Math.max(y1, y + 330);
+    }
+    if (x0 === Infinity) { x0 = sMin; x1 = sMax; y0 = -100; y1 = top + 300; }
+    let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hw = Math.max(minW, x1 - x0) / 2, hh = Math.max(minH, y1 - y0) / 2;
+    // keep the stage surface in view when characters are near it
+    cx = Math.max(hard.minX + hw, Math.min(hard.maxX - hw, cx));
+    cy = Math.max(hard.minY + hh, Math.min(hard.maxY - hh, cy));
+    raw.push([cx, cy, hw, hh]);
+  }
+  const a = 0.08, sm = raw.map((r) => r.slice());
+  for (let f = 1; f < n; f++) for (let k = 0; k < 4; k++) sm[f][k] = sm[f - 1][k] + a * (raw[f][k] - sm[f - 1][k]);
+  for (let f = n - 2; f >= 0; f--) for (let k = 0; k < 4; k++) sm[f][k] = sm[f + 1][k] + a * (sm[f][k] - sm[f + 1][k]);
+  // never cut a character off: widen the smoothed box if needed
+  camTrack = sm.map(([cx, cy, hw, hh], f) => {
+    const r = raw[f];
+    const x0 = Math.min(cx - hw, r[0] - r[2]), x1 = Math.max(cx + hw, r[0] + r[2]);
+    const y0 = Math.min(cy - hh, r[1] - r[3]), y1 = Math.max(cy + hh, r[1] + r[3]);
+    return { minX: x0, maxX: x1, minY: y0, maxY: y1 };
+  });
+  cam = camFull;
+}
+
+// ---------------------------------------------------------------- frame
+function setFrame(f) {
+  if (!R) return;
+  frame = Math.max(0, Math.min(R.frame_count - 1, f | 0));
+  $("scrub").value = frame;
+  const cs = R.clock_cs[frame];
+  $("clock").textContent = cs == null ? "-:--.--" :
+    Math.floor(cs / 6000) + ":" + String(Math.floor((cs % 6000) / 100)).padStart(2, "0") +
+    "." + String(cs % 100).padStart(2, "0");
+  $("frameinfo").textContent = "frame " + frame + " / " + (R.frame_count - 1) +
+    "   (GameplayFrame " + (R.gameplay_frame[frame] ?? "-") + ")";
+  draw();
+  updateHud();
+}
+
+// ---------------------------------------------------------------- drawing
+const view = $("view"), ctx = view.getContext("2d");
+function resize() {
+  const r = view.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  view.width = Math.max(1, r.width * d); view.height = Math.max(1, r.height * d);
+  draw();
+}
+function xf() {
+  cam = $("follow").checked && camTrack && camTrack[frame] ? camTrack[frame] : camFull;
+  const W = view.width, H = view.height, pad = 16 * (window.devicePixelRatio || 1);
+  const s = Math.min((W - 2 * pad) / (cam.maxX - cam.minX), (H - 2 * pad) / (cam.maxY - cam.minY));
+  const ox = W / 2 - s * (cam.minX + cam.maxX) / 2, oy = H / 2 + s * (cam.minY + cam.maxY) / 2;
+  return { s, X: (x) => ox + s * x, Y: (y) => oy - s * y };
+}
+function draw() {
+  const W = view.width, H = view.height, d = window.devicePixelRatio || 1;
+  ctx.fillStyle = css.getPropertyValue("--bg"); ctx.fillRect(0, 0, W, H);
+  if (!R) return;
+  const T = xf();
+  // platforms
+  for (const p of R.platforms) {
+    const px = p.position ? p.position[0] : p.x[frame], py = p.position ? p.position[1] : p.y[frame];
+    if (px == null || !p.vertices.length) continue;
+    ctx.beginPath();
+    p.vertices.forEach((v, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, T.X(px + v[0]), T.Y(py + v[1])));
+    if (p.vertices.length > 2) {
+      ctx.closePath(); ctx.fillStyle = css.getPropertyValue("--stage"); ctx.fill();
+      ctx.lineWidth = 2 * d; ctx.strokeStyle = css.getPropertyValue("--stage-edge"); ctx.stroke();
+    } else {
+      ctx.lineWidth = 3 * d; ctx.strokeStyle = css.getPropertyValue("--plat"); ctx.stroke();
+    }
+  }
+  // characters: silhouette (from chars/<name>.js), ECB diamond, hitboxes
+  const showSil = $("showSil").checked, showEcb = $("showEcb").checked, showHurt = $("showHurt").checked,
+    showHit = $("showHit").checked, showAnim = $("showAnim").checked;
+  const hitLabels = [];
+  R.characters.forEach((c, ci) => {
+    const x = c.x[frame], y = c.y[frame];
+    if (x == null) return;
+    const col = PCOL[c.slot % 4] || PCOL[ci % 4];
+    const minion = !!c.ownerChar;
+    const bot = c.ecb_bottom[frame] ?? 0, top = c.ecb_top[frame] ?? 180;
+    const lx = c.ecb_left_x[frame] ?? -60, ly = c.ecb_left_y[frame] ?? 70;
+    const w = c.ecb_width[frame] ?? 120;
+    const sx = T.X(x), sy = T.Y(y);
+    if (sx < 0 || sx > W || sy < 0 || sy > H) { // off-screen indicator
+      if (minion) return;
+      const ex = Math.max(12 * d, Math.min(W - 12 * d, sx)), ey = Math.max(12 * d, Math.min(H - 12 * d, sy));
+      ctx.beginPath(); ctx.arc(ex, ey, 9 * d, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+      return;
+    }
+    const face = c.facing[frame] || 1;
+    const pose = animFrame(c, frame);       // {A, fi, att} or null
+    let drewSil = false;
+    if (showSil && pose) {
+      ctx.beginPath();
+      for (const lp of pose.A.polys[pose.fi]) {
+        for (let i = 0; i < lp.length; i += 2) {
+          const px = T.X(x + face * lp[i]), py = T.Y(y + lp[i + 1]);
+          i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+        }
+        ctx.closePath();
+      }
+      ctx.fillStyle = col + (minion ? "66" : "d9"); ctx.fill("evenodd");
+      if (minion) ctx.setLineDash([4 * d, 3 * d]);
+      ctx.lineWidth = 1 * d; ctx.strokeStyle = minion ? col : "#0f1216"; ctx.stroke();
+      ctx.setLineDash([]);
+      drewSil = true;
+    }
+    if (showHurt && pose && pose.A.hurt) drawHurtboxes(c, frame, pose, x, y, face, T, d);
+    if (showEcb || !drewSil) {
+      const pts = [[x, y + bot], [x + lx + w, y + ly], [x, y + top], [x + lx, y + ly]];
+      ctx.beginPath();
+      pts.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, T.X(p[0]), T.Y(p[1])));
+      ctx.closePath();
+      if (!drewSil) { ctx.fillStyle = col + "cc"; ctx.fill(); }
+      ctx.lineWidth = 2 * d; ctx.strokeStyle = drewSil ? "#ffd34f" : col; ctx.stroke();
+    }
+    if (!drewSil) { // facing chevron only for the plain diamond
+      const cy = y + ly, tip = x + face * (w / 2 + 40);
+      ctx.beginPath();
+      ctx.moveTo(T.X(x + face * (w / 2 + 8)), T.Y(cy + 22));
+      ctx.lineTo(T.X(tip), T.Y(cy)); ctx.lineTo(T.X(x + face * (w / 2 + 8)), T.Y(cy - 22));
+      ctx.strokeStyle = col; ctx.lineWidth = 3 * d; ctx.stroke();
+    }
+    if (showHit && pose && pose.att) {
+      for (const hb of activeHitboxes(c, frame, pose)) {
+        const hx = x + face * hb.x, hy = y + hb.y;
+        ctx.beginPath(); ctx.arc(T.X(hx), T.Y(hy), Math.max(2, hb.r * T.s), 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,60,60,0.30)"; ctx.fill();
+        ctx.lineWidth = 2 * d; ctx.strokeStyle = "rgba(255,90,90,0.95)"; ctx.stroke();
+        if (hb.dmg != null) hitLabels.push([T.X(hx), T.Y(hy), hb.dmg + "%" + (hb.angle != null ? " " + hb.angle + "°" : "")]);
+      }
+    }
+    // labels
+    ctx.textAlign = "center"; ctx.fillStyle = "#e6e9ee";
+    ctx.font = 600 + " " + 13 * d + "px system-ui, sans-serif";
+    const topY = pose && drewSil ? silTop(pose, y) : y + top;
+    if (minion) {
+      ctx.font = 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#8c95a3";
+      ctx.fillText("clone", T.X(x), T.Y(topY) - 6 * d);
+    } else
+      ctx.fillText(c.player + "  " + (c.damage[frame] ?? 0) + "%", T.X(x),
+        T.Y(topY) - (8 + 16 * (c.slot % 4)) * d);
+    if (showAnim) {
+      const a = c.anim[frame];
+      if (a != null) {
+        ctx.font = 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#8c95a3";
+        const hg = c.hurt_global ? c.hurt_global[frame] : null;
+        const hgName = hg != null && hg !== 11 && R.hurtbox_states ? "  ·  " + R.hurtbox_states[hg] : "";
+        const win = c.window && c.window[frame] != null && pose && pose.att
+          ? "  ·  " + ((pose.att.windows[c.window[frame]] || {}).name || "w" + c.window[frame]) + " " + (c.window_timer[frame] ?? "") : "";
+        ctx.fillText(shortAnim(R.animations[a]) + win + hgName, T.X(x), T.Y(y + bot) + 16 * d);
+      }
+    }
+  });
+  ctx.font = 600 + " " + 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#ffd0d0"; ctx.textAlign = "center";
+  for (const [lx2, ly2, t] of hitLabels) ctx.fillText(t, lx2, ly2 + 4 * d);
+  if ($("showDI").checked) R.characters.forEach((c, ci) => drawDI(c, ci, T, d));
+}
+// ---------------------------------------------------------------- DI
+// A hit = HitData.Damage increases. KnockbackVelocity is set on the hit frame
+// (no-DI launch) and rotated when hit-pause ends (the DI'd launch); the stick
+// held at that moment is the DI input. Verified on a recorded up-tilt hit:
+// 105 deg -> 116 deg (+11) with the stick at 234 deg.
+function computeHits() {
+  for (const c of R.characters) {
+    c.hits = [];
+    if (!c.kbx || c.ownerChar) continue;
+    const n = R.frame_count;
+    for (let f = 1; f < n; f++) {
+      const d0 = c.damage[f - 1], d1 = c.damage[f];
+      if (d0 == null || d1 == null || d1 <= d0) continue;
+      const pre = [c.kbx[f], c.kby[f]];
+      if (pre[0] == null || Math.hypot(pre[0], pre[1]) < 0.5) continue;   // no launch
+      let e = null;
+      for (let k = f + 1; k < Math.min(n, f + 90); k++) {
+        if (c.kbx[k] == null) break;
+        if (Math.abs(c.kbx[k] - pre[0]) > 1e-3 || Math.abs(c.kby[k] - pre[1]) > 1e-3) { e = k; break; }
+        if (c.damage[k] !== d1) break;
+      }
+      if (e == null) continue;
+      const post = [c.kbx[e], c.kby[e]];
+      const a0 = deg(pre), a1 = deg(post);
+      let delta = a1 - a0; while (delta > 180) delta -= 360; while (delta <= -180) delta += 360;
+      const sx = c.sx[e - 1] ?? 0, sy = c.sy[e - 1] ?? 0, smag = Math.hypot(sx, sy);
+      const side = Math.sign(c.x[e] || 0) || 1;      // which side of the stage
+      const r0 = Math.PI / 180;
+      const up = Math.sin(a1 * r0) - Math.sin(a0 * r0), out = (Math.cos(a1 * r0) - Math.cos(a0 * r0)) * side;
+      const words = [];
+      if (Math.abs(delta) < 1.5) words.push("no DI");
+      else {
+        if (Math.abs(up) > 0.02) words.push(up > 0 ? "up" : "down");
+        if (Math.abs(out) > 0.02) words.push(out > 0 ? "out" : "in");
+      }
+      const kind = words.join(" & ") || "slight";
+      let end = Math.min(n - 1, e + 45);
+      c.hits.push({ h: f, e, end, pre, post, a0, a1, delta, kind,
+        stick: smag > 0.1 ? (Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360 : null, smag, by: c.hit_by ? c.hit_by[f] : null,
+        dmg: d1 - d0, label: (Math.abs(delta) < 1.5 ? "no DI" : "DI " + (delta > 0 ? "+" : "") + delta.toFixed(0) + "° " + kind) +
+          (smag > 0.1 ? " · stick " + ((Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360).toFixed(0) + "°" : " · no stick") });
+    }
+    // a later hit cuts an earlier display window short
+    for (let i = 0; i + 1 < c.hits.length; i++) c.hits[i].end = Math.min(c.hits[i].end, c.hits[i + 1].h - 1);
+  }
+}
+function deg(v) { return (Math.atan2(v[1], v[0]) * 180 / Math.PI + 360) % 360; }
+function drawDI(c, ci, T, d) {
+  const ev = (c.hits || []).find((h) => frame >= h.h && frame <= h.end);
+  if (!ev) return;
+  const col = PCOL[c.slot % 4] || PCOL[ci % 4];
+  const lx = c.x[ev.e], ly = (c.y[ev.e] ?? 0) + 70;   // launch point (body centre)
+  if (lx == null) return;
+  const K = 14;                                          // game units per knockback unit
+  const ray = (v, dash, color, width) => {
+    const ex = lx + v[0] * K, ey = ly + v[1] * K;
+    ctx.save(); ctx.setLineDash(dash.map((q) => q * d)); ctx.beginPath();
+    ctx.moveTo(T.X(lx), T.Y(ly)); ctx.lineTo(T.X(ex), T.Y(ey));
+    ctx.strokeStyle = color; ctx.lineWidth = width * d; ctx.stroke(); ctx.restore();
+    return [T.X(ex), T.Y(ey)];
+  };
+  // actual flight path from the launch frame
+  ctx.beginPath(); let started = false;
+  for (let k = ev.e; k <= ev.end; k++) {
+    if (c.x[k] == null) continue;
+    const px = T.X(c.x[k]), py = T.Y(c.y[k] + 70);
+    started ? ctx.lineTo(px, py) : ctx.moveTo(px, py); started = true;
+  }
+  ctx.strokeStyle = col + "88"; ctx.lineWidth = 2 * d; ctx.stroke();
+  ray(ev.pre, [6, 5], "rgba(230,233,238,0.7)", 2);                 // no-DI launch
+  const tip = ray(ev.post, [], col, 3);                             // DI'd launch
+  const th = Math.atan2(-(ev.post[1]), ev.post[0]);                 // arrow head (screen space)
+  ctx.beginPath(); ctx.moveTo(tip[0], tip[1]);
+  ctx.lineTo(tip[0] - 12 * d * Math.cos(th - 0.4), tip[1] - 12 * d * Math.sin(th - 0.4));
+  ctx.lineTo(tip[0] - 12 * d * Math.cos(th + 0.4), tip[1] - 12 * d * Math.sin(th + 0.4));
+  ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+  if (ev.stick != null) {                                           // DI stick input
+    const r = ev.stick * Math.PI / 180, L = 70 * Math.min(1, ev.smag);
+    ctx.beginPath(); ctx.moveTo(T.X(lx), T.Y(ly)); ctx.lineTo(T.X(lx + Math.cos(r) * L), T.Y(ly + Math.sin(r) * L));
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2 * d; ctx.stroke();
+  }
+  ctx.font = 600 + " " + 12 * d + "px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.fillStyle = col;
+  ctx.fillText(ev.label + (frame < ev.e ? "  (hit-pause)" : ""), T.X(lx) + 14 * d, T.Y(ly) - 10 * d);
+}
+
+// animation frame lookup in the character pack: AnimationPos is seconds into
+// the animation (60 fps), verified against attack windows
+function animFrame(c, f) {
+  const pack = RR.chars && RR.chars[c.pack || c.character];
+  const a = c.anim[f];
+  if (!pack || a == null) return null;
+  const name = String(R.animations[a]).split(".").pop();
+  const A = pack.anims[name];
+  if (!A) return null;
+  const pos = c.anim_pos[f] ?? 0;
+  const fi = Math.max(0, Math.min(A.n - 1, Math.round(pos * 60)));
+  return { A, fi, att: pack.attacks[name] || null };
+}
+// hurtbox capsules (HB_* physics asset) coloured by ERivalsHurtboxState:
+// a non-Default GlobalHurtboxState overrides every capsule, otherwise each
+// capsule uses its bone's entry in HurtboxInfo (Default when absent).
+const HURT_COL = {
+  hit: ["rgba(255,211,79,0.28)", "rgba(255,211,79,0.9)"],
+  intangible: ["rgba(79,163,255,0.22)", "rgba(79,163,255,0.9)"],
+  invulnerable: ["rgba(95,211,141,0.25)", "rgba(95,211,141,0.95)"],
+  defend: ["rgba(190,120,255,0.25)", "rgba(190,120,255,0.95)"],
+  other: ["rgba(160,160,160,0.2)", "rgba(160,160,160,0.8)"],
+};
+function hurtClass(st) {
+  if (st === 0 || st === 3 || st === 4 || st === 11 || st == null) return "hit";
+  if (st === 2 || st === 8) return "intangible";
+  if (st === 1) return "invulnerable";
+  if (st === 5 || st === 6 || st === 7 || st === 10) return "defend";
+  if (st === 12) return null;          // Inactive: not drawn
+  return "other";
+}
+function drawHurtboxes(c, f, pose, x, y, face, T, d) {
+  const pack = RR.chars[c.pack || c.character], caps = pack.hurtboxes || [], ends = pose.A.hurt[pose.fi];
+  if (!ends) return;
+  const g = c.hurt_global ? c.hurt_global[f] : null;
+  const per = {};
+  if (c.hurt_names && c.hurt_states && c.hurt_states[f]) c.hurt_names.forEach((n, i) => { if (!(n in per)) per[n] = c.hurt_states[f][i]; });
+  caps.forEach((h, k) => {
+    const st = g != null && g !== 11 ? g : (h.bone in per ? per[h.bone] : 11);
+    const cls = hurtClass(st); if (!cls) return;
+    const ax = T.X(x + face * ends[4 * k]), ay = T.Y(y + ends[4 * k + 1]);
+    const bx = T.X(x + face * ends[4 * k + 2]), by = T.Y(y + ends[4 * k + 3]);
+    const r = Math.max(1.5, h.radius * T.s), th = Math.atan2(by - ay, bx - ax);
+    ctx.beginPath();
+    ctx.arc(ax, ay, r, th + Math.PI / 2, th + 3 * Math.PI / 2);
+    ctx.arc(bx, by, r, th - Math.PI / 2, th + Math.PI / 2);
+    ctx.closePath();
+    ctx.fillStyle = HURT_COL[cls][0]; ctx.fill();
+    ctx.lineWidth = 1.5 * d; ctx.strokeStyle = HURT_COL[cls][1]; ctx.stroke();
+  });
+}
+function silTop(pose, y) {
+  let m = -Infinity;
+  for (const lp of pose.A.polys[pose.fi]) for (let i = 1; i < lp.length; i += 2) if (lp[i] > m) m = lp[i];
+  return m === -Infinity ? y + 180 : y + m;
+}
+// hitboxes active on this frame: ATT window (Window) + frame in window
+// (WindowTimer) against each HitboxWindow's StartFrame / LengthInFrames
+function activeHitboxes(c, f, pose) {
+  const out = [];
+  if (!c.window) return out;
+  const wi = c.window[f], wt = c.window_timer[f];
+  const win = pose.att.windows[wi];
+  if (!win || wt == null) return out;
+  for (const h of win.hits) {
+    if (wt < h.start || wt >= h.start + h.len) continue;
+    const hb = pose.att.hitboxes[h.name];
+    if (!hb) continue;
+    const bp = pose.A.bones[hb.bone];
+    const p = bp ? bp[pose.fi] : [0, 0];
+    const props = pose.att.props[hb.props] || {};
+    // Offset is in the attack's UE space: X forward, Z up (first pass)
+    out.push({ x: p[0] + hb.offset[0], y: p[1] + hb.offset[2], r: hb.radius,
+      dmg: props.damage, angle: props.angle, name: h.name });
+  }
+  return out;
+}
+function shortAnim(s) {
+  if (!s) return "";
+  const m = s.split("/").pop().split(".")[0];
+  return m.replace(/^AN_[A-Za-z]+_/, "");
+}
+
+// ---------------------------------------------------------------- HUD
+let hudEls = [];
+function buildHud() {
+  const hud = $("hud"); hud.innerHTML = ""; hudEls = [];
+  R.characters.filter((c) => !c.ownerChar).forEach((c, ci) => {
+    const col = PCOL[c.slot % 4] || PCOL[ci % 4];
+    const card = document.createElement("div"); card.className = "pcard";
+    card.style.borderColor = col;
+    card.innerHTML =
+      '<div class="pinfo"><div class="pname" style="color:' + col + '">' + esc(c.player) + '</div>' +
+      '<div class="pchar">' + esc(c.character) + " · slot " + (c.slot + 1) + '</div>' +
+      '<div class="pdmg">0%</div><div class="stocks"></div></div>' +
+      '<div><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div></div>' +
+      '<div class="btns">' + BUTTONS.map(([l]) => "<span>" + l + "</span>").join("") + "</div>";
+    $("hud").appendChild(card);
+    hudEls.push({ c, col, dmg: card.querySelector(".pdmg"), stocks: card.querySelector(".stocks"),
+      cv: card.querySelector("canvas"), anim: card.querySelector(".anim"), lastdi: card.querySelector(".lastdi"),
+      btns: [...card.querySelectorAll(".btns span")] });
+  });
+}
+function updateHud() {
+  for (const h of hudEls) {
+    const c = h.c, f = frame;
+    h.dmg.textContent = (c.damage[f] ?? 0) + "%";
+    const st = c.stocks[f] ?? 0;
+    h.stocks.innerHTML = Array.from({ length: Math.max(st, 0) }, () => '<i style="background:' + h.col + '"></i>').join("");
+    const a = c.anim[f];
+    const stv = c.state[f];
+    const stName = stv == null ? "-" : ((R.character_states || RR.CHARACTER_STATES || {})[stv] || "state " + stv);
+    h.anim.textContent = a == null ? stName : shortAnim(R.animations[a]) + "  ·  " + stName;
+    const last = (c.hits || []).filter((ev) => ev.e <= f).pop();
+    h.lastdi.textContent = last ? "last DI (frame " + last.e + "): " + last.label : "";
+    const held = c.inputs[f] || 0, pressed = c.pressed[f] || 0;
+    h.btns.forEach((el, i) => {
+      const bit = bitOf[BUTTONS[i][1]] || 0;
+      el.classList.toggle("on", !!(held & bit));
+      el.classList.toggle("press", !!(pressed & bit));
+    });
+    drawSticks(h.cv, c.sx[f], c.sy[f], c.cx[f], c.cy[f], h.col);
+  }
+}
+function drawSticks(cv, sx, sy, cx, cy, col) {
+  const g = cv.getContext("2d"), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  const r = H * 0.4;
+  [[W * 0.27, sx, sy, "L"], [W * 0.73, cx, cy, "C"]].forEach(([ox, x, y, lab]) => {
+    const oy = H / 2;
+    g.beginPath(); g.arc(ox, oy, r, 0, Math.PI * 2); g.fillStyle = "#11151a"; g.fill();
+    g.lineWidth = 2; g.strokeStyle = "#2a313b"; g.stroke();
+    g.beginPath(); g.moveTo(ox - r, oy); g.lineTo(ox + r, oy); g.moveTo(ox, oy - r); g.lineTo(ox, oy + r);
+    g.strokeStyle = "#1f252d"; g.stroke();
+    const px = ox + (x || 0) * r, py = oy - (y || 0) * r;
+    g.beginPath(); g.moveTo(ox, oy); g.lineTo(px, py); g.strokeStyle = col; g.lineWidth = 3; g.stroke();
+    g.beginPath(); g.arc(px, py, r * 0.16, 0, Math.PI * 2); g.fillStyle = col; g.fill();
+    g.fillStyle = "#8c95a3"; g.font = "18px system-ui, sans-serif"; g.textAlign = "left";
+    g.fillText(lab, ox - r, oy - r + 14);
+    const mag = Math.hypot(x || 0, y || 0);
+    if (mag > 0.01) {
+      const ang = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+      g.textAlign = "right"; g.fillText(ang.toFixed(0) + "°", ox + r, oy - r + 14);
+    }
+  });
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[m])); }
+
+// ---------------------------------------------------------------- playback
+// the animation loop only runs while playing (idle pages stay idle)
+let looping = false;
+function tick(t) {
+  if (!playing || !R) { looping = false; return; }
+  const dt = last ? (t - last) / 1000 : 0;
+  acc += dt * (R.tick_rate || 60) * Number($("speed").value);
+  const steps = Math.floor(acc); acc -= steps;
+  if (steps > 0) {
+    if (frame + steps >= R.frame_count - 1) { setFrame(R.frame_count - 1); togglePlay(false); }
+    else setFrame(frame + steps);
+  }
+  last = t;
+  requestAnimationFrame(tick);
+}
+function togglePlay(on) {
+  playing = on === undefined ? !playing : on;
+  if (playing && R && frame >= R.frame_count - 1) setFrame(0);
+  acc = 0; $("play").textContent = playing ? "Pause" : "Play";
+  if (playing && !looping) { looping = true; last = 0; requestAnimationFrame(tick); }
+}
+$("play").onclick = () => togglePlay();
+$("back").onclick = () => { togglePlay(false); setFrame(frame - 1); };
+$("fwd").onclick = () => { togglePlay(false); setFrame(frame + 1); };
+$("scrub").oninput = (e) => { setFrame(Number(e.target.value)); };
+// overlay toggles (remembered per browser when storage is available)
+for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showAnim"]) {
+  try { const v = localStorage.getItem("rr." + id); if (v !== null) $(id).checked = v === "1"; } catch (_) {}
+  $(id).onchange = () => { try { localStorage.setItem("rr." + id, $(id).checked ? "1" : "0"); } catch (_) {} draw(); };
+}
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" && e.target.type !== "range") return;
+  if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+  else if (e.code === "ArrowRight") { e.preventDefault(); togglePlay(false); setFrame(frame + (e.shiftKey ? 10 : 1)); }
+  else if (e.code === "ArrowLeft") { e.preventDefault(); togglePlay(false); setFrame(frame - (e.shiftKey ? 10 : 1)); }
+});
+
+// ---------------------------------------------------------------- loading
+let busy = false;
+function supportedText() {
+  const labels = (RR.knownBuilds || []).map((p) => (RR.buildLabels || {})[p] || p);
+  return labels.length ? labels.join(", ") : "no game versions";
+}
+$("support").innerHTML = "<em>Experimental</em> · supports `" + esc(supportedText()) + "` for now";
+function showMessage(html) {
+  $("dropbox").innerHTML = html; $("drop").classList.remove("hidden");
+}
+function readFile(file) {
+  if (!/\.rpl$/i.test(file.name)) {
+    return file.text().then((t) => load(JSON.parse(t), file.name)).catch((e) => alert("Could not read: " + e));
+  }
+  return openReplay(file.name, () => file.arrayBuffer());
+}
+async function openReplay(name, getBuffer) {
+  if (busy) return;
+  busy = true; togglePlay(false);
+  const file = { name };
+  showMessage("Decoding <b>" + esc(name) + "</b>…<br><span class='hint' id='prog'>reading file</span>");
+  const buf = await getBuffer();
+  try {
+    const doc = await RR.decodeReplay(buf, file.name, {
+      onProgress: (frac, done, total) => { const el = $("prog"); if (el) el.textContent = Math.round(frac * 100) + "%  (" + done + " / " + total + " frames)"; },
+    });
+    load(doc, file.name);
+    if (doc.decode.stop) alert("Decoding stopped early at chunk " + doc.decode.stop.chunk + ": " + doc.decode.stop.error);
+  } catch (e) {
+    let info = "";
+    try {
+      const h = RR.parseContainer(buf).header;
+      const fn = RR.parseFilename(file.name);
+      const ppl = h.players.map((p, i) => esc((fn.players[i] || {}).name || "P" + (i + 1)) + " (" +
+        esc((p.character.split(":")[1] || p.character).replace(/^Char_/, "")) + ")").join(" vs ");
+      info = "<br><span class='hint'>" + ppl + " · " + esc((h.stage_skin.split(":")[1] || "").replace(/^StageSkin_/, "")) +
+        " · " + ((h.end_ms - h.start_ms) / 1000).toFixed(1) + " s · protocol " + h.protocol + "</span>";
+    } catch (_) {}
+    const unsupported = e instanceof RR.Unsupported;
+    showMessage((unsupported ? "<b>Unsupported game version</b><br>" + esc(e.message) +
+        "<br><span class='hint'>Currently supported: Rivals 2 " + esc(supportedText()) + ".</span>"
+      : "<b>Could not decode this replay</b><br>" + esc(e.message)) + info +
+      "<br><br><span class='hint'>Drop another replay to try again.</span>");
+    R = null; draw(); $("hud").innerHTML = ""; $("save").disabled = true;
+  } finally { busy = false; }
+}
+$("save").onclick = () => {
+  if (!R) return;
+  const blob = new Blob([JSON.stringify(R)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = String(R.file || "replay").replace(/\.rpl$/i, "") + ".json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$("file").onchange = (e) => e.target.files[0] && readFile(e.target.files[0]);
+document.addEventListener("dragover", (e) => { e.preventDefault(); });
+document.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
+const src = new URLSearchParams(location.search).get("src");
+const startFrame = Number(new URLSearchParams(location.search).get("frame") || 0);
+if (src) {
+  if (/\.rpl$/i.test(src)) openReplay(src.split("/").pop(), () => fetch(src).then((r) => r.arrayBuffer()))
+    .then(() => { if (startFrame) setFrame(startFrame); }).catch((e) => console.warn("load failed", e));
+  else fetch(src).then((r) => r.json()).then((d) => { load(d, src); if (startFrame) setFrame(startFrame); })
+    .catch((e) => console.warn("load failed", e));
+}
+window.addEventListener("resize", resize);
+resize();
+</script>
+</body>
+</html>
