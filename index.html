@@ -34,6 +34,20 @@
   .brand { display: flex; flex-direction: column; gap: 1px; }
   .support { font-size: 11px; color: var(--muted); }
   .support em { color: var(--accent); font-style: italic; font-weight: 600; }
+  /* supported game versions: hover (or tap/focus) popup, so the list can grow freely */
+  .support .builds { position: relative; cursor: help; border-bottom: 1px dotted var(--muted); outline: none; }
+  .support .builds:focus-visible { border-bottom-color: var(--accent); }
+  .support .pop { display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
+    min-width: 240px; max-width: min(420px, calc(100vw - 32px)); max-height: 60vh; overflow-y: auto;
+    padding: 8px 10px; background: var(--panel); color: var(--text); font-size: 12px;
+    border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+  .support .builds:hover .pop, .support .builds:focus .pop, .support .builds:focus-within .pop { display: block; }
+  .support .pop::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
+  .support .pop .t { color: var(--muted); margin-bottom: 6px; }
+  .support .pop ul { margin: 0; padding: 0; list-style: none; }
+  .support .pop li { padding: 3px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: nowrap; }
+  .support .pop li + li { border-top: 1px solid var(--line); }
   header .file { color: var(--muted); font-size: 12px; overflow: hidden; text-align: center;
     text-overflow: ellipsis; white-space: nowrap; max-width: 32vw; justify-self: center; }
   .clock { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; }
@@ -652,7 +666,17 @@ function supportedText() {
   const labels = (RR.knownBuilds || []).map((p) => (RR.buildLabels || {})[p] || p);
   return labels.length ? labels.join(", ") : "no game versions";
 }
-$("support").innerHTML = "<em>Experimental</em> · supports `" + esc(supportedText()) + "` for now";
+// "Experimental · supported game versions": the list itself lives in a hover/tap popup
+// so it can grow with every patch without taking space in the header
+(function () {
+  const labels = (RR.knownBuilds || []).map((p) => (RR.buildLabels || {})[p] || p).reverse();
+  $("support").innerHTML = "<em>Experimental</em> · " +
+    '<span class="builds" tabindex="0" aria-describedby="buildsPop">supported game versions' +
+    '<span class="pop" id="buildsPop" role="tooltip"><div class="t">Replays from these game versions can be ' +
+    "opened (the version is shown at the bottom of the game's screen):</div><ul>" +
+    (labels.length ? labels.map((l) => "<li>" + esc(l) + "</li>").join("") : "<li>none yet</li>") +
+    "</ul></span></span>";
+})();
 function showMessage(html) {
   $("dropbox").innerHTML = html; $("drop").classList.remove("hidden");
 }

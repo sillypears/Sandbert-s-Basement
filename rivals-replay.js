@@ -773,6 +773,7 @@
   // ERivalsCharacterState (enum table read from the exe in IDA; index = value)
   const CHARACTER_STATES = ["None", "AirDodge", "Attack", "CeilingBounce", "CrouchStart", "Crouch", "CrouchStand", "Dash", "DashStop", "Dead", "DoubleJump", "DoubleJumpBackward", "Fall", "FallStart", "Fidget1", "Fidget2", "FlinchLight", "FlinchHeavy", "FullHop", "FullHopBackward", "GetupNeutral", "GetupRollForward", "GetupRollBackward", "Grabbed", "GrabbedEscape", "GrabbedEscapeJump", "GrabbedHurt", "HitstunBounce", "HitstunBounceLight", "HitstunLand", "HitstunLandLight", "HitstunLight", "HitstunMedium", "HitstunHeavy", "HitstunUp", "HitstunDown", "Idle", "ItemPickup", "ItemThrowForward", "ItemThrowForwardHard", "ItemThrowUp", "ItemThrowUpHard", "ItemThrowDown", "ItemThrowDownHard", "ItemThrowDash", "ItemToss", "JumpSquat", "KnockdownStart", "Knockdown", "KnockdownHurt", "Land", "LandingLag", "LedgeSlip", "LedgeGrab", "LedgeHang", "LedgeJump", "LedgeJumpStart", "LedgeRoll", "LedgeStand", "Parry", "ParryFall", "ParryStun", "PlatDrop", "Respawn", "RollForward", "RollBackward", "Run", "RunStop", "RunTurn", "Shield", "ShieldBreak", "ShieldBreakStun", "ShieldRelease", "ShieldStart", "ShieldStun", "ShortHop", "ShortHopBackward", "SpotDodge", "TechCeiling", "TechGround", "TechRollForward", "TechRollBackward", "TechWall", "Teeter", "TeeterStart", "Thrown", "Tumble", "Walk", "WalkStop", "WalkTurn", "WallBounce", "WallJump", "WallJumpSquat", "WaveLand", "CubedSpinHorizontal", "CubedSpinVertical", "Custom1", "CustomStatus1", "CustomStatus2"];
   RR.CHARACTER_STATES = CHARACTER_STATES;
+  const enumDict = (names) => Object.fromEntries(names.map((n, i) => [String(i), n]).filter(([, n]) => n != null));
 
   function isPlainObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   function plain(v) {
@@ -881,7 +882,7 @@
       onProgress((ci + 1) / rpl.chunks.length, frames.length, nFrames);
       await tickYield();
     }
-    return buildCompact(frames, rpl, prof, fileName, stop);
+    return buildCompact(frames, rpl, prof, fileName, stop, build.enums || {});
   };
 
   function extractFrame(turn, slot, states, prof) {
@@ -938,7 +939,7 @@
     return out;
   }
 
-  function buildCompact(frames, rpl, prof, fileName, stop) {
+  function buildCompact(frames, rpl, prof, fileName, stop, enums) {
     const n = frames.length, h = rpl.header;
     const fn = parseFilename(fileName);
     const anims = [], animIdx = new Map();
@@ -1002,8 +1003,9 @@
     });
     const bits = {}; for (const [b, name] of Object.entries(INPUT_BITS).sort((a, b) => a[0] - b[0])) bits[b] = name;
     return {
-      hurtbox_states: Object.fromEntries(HURTBOX_STATES.map((n, i) => [String(i), n])),
-      character_states: Object.fromEntries(CHARACTER_STATES.map((n, i) => [String(i), n])),
+      // state names come with the build (read from that exe); 1.7.5 tables as fallback
+      hurtbox_states: enumDict(enums.ERivalsHurtboxState || HURTBOX_STATES),
+      character_states: enumDict(enums.ERivalsCharacterState || CHARACTER_STATES),
       format: "rivals2-replay-compact/1", file: fileName, stage: splitAsset(h.stage_skin), frame_count: n,
       tick_rate: prof.tick_rate, input_bits: bits, clock_start_gameplay_frame: CLOCK_START_FRAME,
       gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats,
