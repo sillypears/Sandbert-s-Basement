@@ -38,10 +38,10 @@
     text-overflow: ellipsis; white-space: nowrap; max-width: 32vw; justify-self: center; }
   .clock { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; }
   .frameinfo { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
-  label.loadbtn, button, select { background: var(--btn); color: var(--text);
+  .loadbtn, button, select { background: var(--btn); color: var(--text); text-decoration: none;
     border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit;
     cursor: pointer; }
-  button:hover, label.loadbtn:hover { border-color: var(--muted); }
+  button:hover, .loadbtn:hover { border-color: var(--muted); }
   #stage { flex: 1; position: relative; min-height: 240px; }
   canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #drop { position: absolute; inset: 0; display: flex; align-items: center;
@@ -88,6 +88,7 @@
     <span class="clock" id="clock">-:--.--</span>
     <button id="save" title="Download the decoded compact JSON" disabled>Save JSON</button>
     <label class="loadbtn">Open replay<input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
+    <a class="loadbtn" href="https://github.com/sillypears/Sandbert-s-Basement/issues/new" target="_blank" rel="noopener">Open Issue</a>
   </div>
 </header>
 <div id="stage">
