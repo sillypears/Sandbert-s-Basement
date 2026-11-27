@@ -12,6 +12,14 @@
     --btn: #252b34; --btn-on: #e6e9ee; --accent: #ffd34f;
   }
   * { box-sizing: border-box; }
+  /* "about" dialog: opened by pressing Esc 5 times */
+  #about { max-width: min(520px, calc(100vw - 32px)); padding: 20px 22px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--panel); color: var(--text); line-height: 1.5; }
+  #about::backdrop { background: rgba(5, 7, 10, 0.7); }
+  #about h2 { margin: 0 0 10px; font-size: 17px; }
+  #about p { margin: 0 0 10px; }
+  #about .note { color: var(--muted); font-size: 12px; }
+  #about button { margin-top: 6px; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
   body { display: flex; flex-direction: column; }
@@ -90,6 +98,17 @@
     Windows: %LOCALAPPDATA%\Rivals2\Saved\Replays</span></div></div>
 </div>
 <div id="hud"></div>
+<dialog id="about" aria-labelledby="aboutTitle">
+  <h2 id="aboutTitle">This project was built with AI</h2>
+  <p>The initial research was started by me in IDA Pro but I quickly realized how AI would speed this up for me.</p>
+  <p>If that bothers you, feel free to do all the research and build this with it.</p>
+  <p>There was no public documentation of the Rivals 2 replay format, and when I reached out to Snapnet I didn't hear back. 
+  The AI worked it out by reading the game's code in a disassembler. I directed the work and checked the
+  results and output against the actual game and other known sources of information, frame by frame.</p>
+  <p>Feel free to DM me on discord, pears, and tell me how I'm not a good person or something</p>
+  <p class="note">It's experimental. It's a fan project. Expect mistakes, and check anything important against the game itself. The devs don't even know I made this.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
 <div id="controls">
   <button id="play" title="Space">Play</button>
   <button id="back" title="Left arrow (Shift = 10)">&#9664; 1</button>
@@ -599,7 +618,27 @@ for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI
   try { const v = localStorage.getItem("rr." + id); if (v !== null) $(id).checked = v === "1"; } catch (_) {}
   $(id).onchange = () => { try { localStorage.setItem("rr." + id, $(id).checked ? "1" : "0"); } catch (_) {} draw(); };
 }
+// Esc pressed 5 times in a row (each within 1.5 s of the last) opens the "about" dialog.
+// While it is open, Esc just closes it (native <dialog> behaviour).
+// The dialog opens when the 5th Esc is released, not pressed: a real Esc keydown's
+// default action closes the topmost modal dialog, so opening it on keydown would have
+// it closed again by the same key press.
+let escCount = 0, escLast = 0, escArmed = false;
 document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") { escCount = 0; escArmed = false; return; }
+  if ($("about").open || e.repeat) { escCount = 0; return; }
+  const now = performance.now();
+  escCount = now - escLast < 1500 ? escCount + 1 : 1;
+  escLast = now;
+  if (escCount >= 5) { escCount = 0; escArmed = true; }
+});
+document.addEventListener("keyup", (e) => {
+  if (e.key !== "Escape" || !escArmed) return;
+  escArmed = false;
+  if (!$("about").open) $("about").showModal();
+});
+document.addEventListener("keydown", (e) => {
+  if ($("about").open) return;
   if (e.target.tagName === "INPUT" && e.target.type !== "range") return;
   if (e.code === "Space") { e.preventDefault(); togglePlay(); }
   else if (e.code === "ArrowRight") { e.preventDefault(); togglePlay(false); setFrame(frame + (e.shiftKey ? 10 : 1)); }
