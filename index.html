@@ -75,7 +75,8 @@
   .pdmg { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .stocks { display: flex; gap: 4px; margin-top: 2px; }
   .stocks i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-  .pcard canvas { width: 168px; height: 84px; }
+  .pcard canvas { width: 168px; height: 84px; display: block; }
+  .pmid { min-width: 0; }
   .btns { display: grid; grid-template-columns: repeat(3, auto); gap: 3px; }
   .btns span { font-size: 10px; padding: 2px 5px; border-radius: 4px; background: var(--btn);
     color: var(--muted); text-align: center; border: 1px solid transparent; min-width: 44px; }
@@ -101,7 +102,14 @@
     border: 1px solid var(--line); border-radius: 4px; z-index: 5; }
   .hint { color: var(--muted); font-size: 11px; }
   @media (max-width: 640px) {
-    .pcard { min-width: 0; width: 100%; }
+    /* phone: info + sticks on top, the nine buttons as one full-width row below */
+    .pcard { min-width: 0; width: 100%; flex-wrap: wrap; gap: 6px 10px; padding: 8px 10px; }
+    .pinfo { min-width: 84px; }
+    .pmid { flex: 1; }
+    .pcard canvas { width: 140px; height: 70px; }
+    .anim { max-width: 100%; }
+    .btns { width: 100%; grid-template-columns: repeat(9, 1fr); }
+    .btns span { min-width: 0; padding: 3px 0; font-size: 9.5px; }
     header { grid-template-columns: 1fr; }
     header .brand, header .file, header .right { justify-self: stretch; }
     header .file { max-width: 100%; text-align: left; }
@@ -825,7 +833,7 @@ function buildHud() {
       '<div class="pinfo"><div class="pname" style="color:' + col + '">' + esc(c.player) + '</div>' +
       '<div class="pchar">' + esc(c.character) + " · slot " + (c.slot + 1) + '</div>' +
       '<div class="pdmg">0%</div><div class="stocks"></div></div>' +
-      '<div><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div></div>' +
+      '<div class="pmid"><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div></div>' +
       '<div class="btns">' + BUTTONS.map(([l]) => "<span>" + l + "</span>").join("") + "</div>";
     $("hud").appendChild(card);
     hudEls.push({ c, col, dmg: card.querySelector(".pdmg"), stocks: card.querySelector(".stocks"),
