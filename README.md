@@ -13,6 +13,7 @@ At the moment it only works on the following versions of the game (I believe I'l
 * DI lines
 * Animation names
 * ECB location
+* Change slot colors
 
 ## TODO
 

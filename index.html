@@ -70,7 +70,21 @@
   .pcard { display: flex; gap: 12px; align-items: center; padding: 8px 12px;
     border: 1px solid var(--line); border-radius: 10px; min-width: 300px; }
   .pinfo { min-width: 104px; }
-  .pname { font-weight: 600; }
+  .pname { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  /* player colour: swatch on the card opens the picker */
+  button.swatch { width: 14px; height: 14px; padding: 0; border-radius: 50%; flex: none; cursor: pointer;
+    border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--muted); }
+  .colpick { position: fixed; z-index: 40; width: 204px; padding: 10px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+  .colpick[hidden] { display: none; }
+  .colpick .t { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .colpick .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .colpick .grid button { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+  .colpick .grid button.cur { border-color: var(--text); }
+  .colpick .row { display: flex; justify-content: space-between; align-items: center; margin-top: 10px;
+    font-size: 12px; color: var(--muted); gap: 8px; }
+  .colpick input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid var(--line); background: none; cursor: pointer; }
+  .colpick button.reset { font-size: 12px; padding: 3px 8px; }
   .pchar { color: var(--muted); font-size: 12px; }
   .pdmg { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .stocks { display: flex; gap: 4px; margin-top: 2px; }
@@ -185,6 +199,52 @@
 const $ = (id) => document.getElementById(id);
 const css = getComputedStyle(document.documentElement);
 const PCOL = ["--p1", "--p2", "--p3", "--p4"].map((v) => css.getPropertyValue(v).trim());
+// Player colours: the default for the slot, or the colour picked on that player's card
+// (saved in this browser per slot). Always #rrggbb, since drawing appends alpha digits.
+const PALETTE = ["#ff6b5b", "#ff9f43", "#ffd34f", "#8bd450", "#5fd38d", "#2ee6d6",
+  "#4fa3ff", "#7b8cff", "#c77dff", "#ff6fb5", "#f2f2f2", "#9aa6b8"];
+function slotColor(slot) {
+  try {
+    const v = localStorage.getItem("rr.pcol." + slot);
+    if (/^#[0-9a-f]{6}$/i.test(v || "")) return v;
+  } catch (_) {}
+  return PCOL[slot % 4] || "#c8c8c8";
+}
+// colour picker popover (one for the page), anchored under a card's swatch
+function openColorPicker(c, anchor) {
+  let pop = $("colpick");
+  if (!pop) {
+    pop = document.createElement("div"); pop.id = "colpick"; pop.className = "colpick"; pop.hidden = true;
+    pop.innerHTML = '<div class="t"></div><div class="grid"></div>' +
+      '<div class="row"><label>custom <input type="color"></label><button class="reset">reset</button></div>';
+    document.body.appendChild(pop);
+    pop.addEventListener("click", (e) => e.stopPropagation());
+    document.addEventListener("click", () => { pop.hidden = true; });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") pop.hidden = true; });
+  }
+  const cur = slotColor(c.slot);
+  pop.querySelector(".t").textContent = c.player + "'s colour (slot " + (c.slot + 1) + ")";
+  const grid = pop.querySelector(".grid"); grid.innerHTML = "";
+  for (const col of PALETTE) {
+    const b = document.createElement("button");
+    b.style.background = col; b.title = col; if (col.toLowerCase() === cur.toLowerCase()) b.className = "cur";
+    b.onclick = () => { pop.hidden = true; setSlotColor(c.slot, col); };
+    grid.appendChild(b);
+  }
+  const inp = pop.querySelector("input[type=color]");
+  inp.value = cur;
+  inp.oninput = () => setSlotColor(c.slot, inp.value);        // live while dragging
+  pop.querySelector(".reset").onclick = () => { pop.hidden = true; setSlotColor(c.slot, null); };
+  pop.hidden = false;
+  const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  let x = Math.min(window.innerWidth - w - 8, Math.max(8, r.left - 8));
+  let y = r.bottom + 6; if (y + h > window.innerHeight - 8) y = Math.max(8, r.top - h - 6);
+  pop.style.left = x + "px"; pop.style.top = y + "px";
+}
+function setSlotColor(slot, col) {
+  try { col ? localStorage.setItem("rr.pcol." + slot, col) : localStorage.removeItem("rr.pcol." + slot); } catch (_) {}
+  buildHud(); buildTicks(); draw(); updateHud();
+}
 const BUTTONS = [ // label, bit names in input_bits (lit if any is held)
   ["A", ["attack"]], ["B", ["special"]], ["St", ["strong"]],
   ["J", ["jump"]], ["Short", ["short_hop"]], ["G", ["grab"]],
@@ -238,7 +298,7 @@ function buildTicks() {
   if (n > INTRO_FRAMES) ev.push({ f: INTRO_FRAMES, label: "Game start", col: "#e6e9ee" });
   R.characters.forEach((c, ci) => {
     if (c.ownerChar || !c.stocks) return;
-    const col = PCOL[c.slot % 4] || PCOL[ci % 4];
+    const col = slotColor(c.slot);
     let lost = 0;
     for (let f = 1; f < n; f++) {
       const a = c.stocks[f - 1], b = c.stocks[f];
@@ -362,7 +422,7 @@ function draw() {
   R.characters.forEach((c, ci) => {
     const x = c.x[frame], y = c.y[frame];
     if (x == null) return;
-    const col = PCOL[c.slot % 4] || PCOL[ci % 4];
+    const col = slotColor(c.slot);
     const minion = !!c.ownerChar;
     const bot = c.ecb_bottom[frame] ?? 0, top = c.ecb_top[frame] ?? 180;
     const lx = c.ecb_left_x[frame] ?? -60, ly = c.ecb_left_y[frame] ?? 70;
@@ -536,7 +596,7 @@ function maxDI(a0, dup) {
 function drawDI(c, ci, T, d) {
   const ev = (c.hits || []).find((h) => frame >= h.h && frame <= h.end);
   if (!ev) return;
-  const col = PCOL[c.slot % 4] || PCOL[ci % 4];
+  const col = slotColor(c.slot);
   const lx = c.x[ev.e], ly = (c.y[ev.e] ?? 0) + 70;   // launch point (body centre)
   if (lx == null) return;
   const K = 14;                                          // game units per knockback unit
@@ -688,7 +748,7 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
     if (i < 0 || i >= a.x.length || a.x[i] == null) continue;
     const x = a.x[i], y = a.y[i], face = a.facing[i] || 1, A = data[a.art];
     const owner = R.characters.find((c) => c.entity === a.owner);
-    const col = owner ? (PCOL[owner.slot % 4] || "#c8c8c8") : "#c8c8c8";
+    const col = owner ? slotColor(owner.slot) : "#c8c8c8";
     const r = Math.max(4 * d, ((A && (A.ecb || (A.hurt[0] && A.hurt[0].r))) || 14) * T.s);
     // hitboxes first, so a projectile's body stays visible on top of its hitbox
     if (showHit && A) {
@@ -841,16 +901,18 @@ let hudEls = [];
 function buildHud() {
   const hud = $("hud"); hud.innerHTML = ""; hudEls = [];
   R.characters.filter((c) => !c.ownerChar).forEach((c, ci) => {
-    const col = PCOL[c.slot % 4] || PCOL[ci % 4];
+    const col = slotColor(c.slot);
     const card = document.createElement("div"); card.className = "pcard";
     card.style.borderColor = col;
     card.innerHTML =
-      '<div class="pinfo"><div class="pname" style="color:' + col + '">' + esc(c.player) + '</div>' +
+      '<div class="pinfo"><div class="pname"><button class="swatch" title="Change this player\'s colour" style="background:' + col + '"></button>' +
+      '<span style="color:' + col + '">' + esc(c.player) + '</span></div>' +
       '<div class="pchar">' + esc(c.character) + " · slot " + (c.slot + 1) + '</div>' +
       '<div class="pdmg">0%</div><div class="stocks"></div></div>' +
       '<div class="pmid"><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div></div>' +
       '<div class="btns">' + BUTTONS.map(([l]) => "<span>" + l + "</span>").join("") + "</div>";
     $("hud").appendChild(card);
+    card.querySelector(".swatch").onclick = (e) => { e.stopPropagation(); openColorPicker(c, e.currentTarget); };
     hudEls.push({ c, col, dmg: card.querySelector(".pdmg"), stocks: card.querySelector(".stocks"),
       cv: card.querySelector("canvas"), anim: card.querySelector(".anim"), lastdi: card.querySelector(".lastdi"),
       btns: [...card.querySelectorAll(".btns span")] });
