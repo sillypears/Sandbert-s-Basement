@@ -71,6 +71,21 @@
     return Object.assign(meta, { anims });
   }
   RR.decodePack = decodePack;
+  // article data (tools/silhouette/build_articles.js): loaded once, on demand
+  RR.articles = null;
+  RR.registerArticles = (a) => { RR.articles = a; };
+  let articlesLoad = null;
+  RR.loadArticles = function (baseUrl) {
+    if (RR.articles) return Promise.resolve(RR.articles);
+    if (typeof document === "undefined") return Promise.resolve(null);
+    if (!articlesLoad) articlesLoad = new Promise((res) => {
+      const s = document.createElement("script");
+      s.src = (baseUrl || "") + "articles.js";
+      s.onload = () => res(RR.articles); s.onerror = () => res(null);
+      document.head.appendChild(s);
+    });
+    return articlesLoad;
+  };
   const charLoads = {};
   RR.loadChar = function (name, baseUrl) {
     if (RR.chars[name]) return Promise.resolve(RR.chars[name]);
@@ -886,7 +901,7 @@
   };
 
   function extractFrame(turn, slot, states, prof) {
-    const chars = [], players = {}, plats = []; let game = {};
+    const chars = [], players = {}, plats = [], arts = []; let game = {};
     for (const idx of [...states.keys()].sort((a, b) => a - b)) {
       const { tid, vals: v } = states.get(idx);
       const name = prof.entity_names[tid];
@@ -896,6 +911,16 @@
         game = { gameplay_frame: plain(gs.GameplayFrame), time_setting_min: plain(v.TimeSettingInMinutes) };
       } else if (name === "rivalsplayerentity") {
         players[e.u16] = { name: plain(v.DisplayName), stocks: plain(v.StocksRemaining) };
+      } else if ("ArticleData" in v) {
+        // articles (projectiles, spawned objects): ArticleData names the ART_* asset
+        const pos = plain(e.u16 >= 0 ? v._SimulatedOrSpectatedPosition : v._NeitherSimulatedNorSpectatedPosition);
+        const art = plain(v.ArticleData);
+        arts.push({ entity: idx, type: name,
+          art: typeof art === "string" ? art.split("/").pop().split(".")[0] : null,
+          owner: plain(v.OwnerRivalEntityIndex),
+          position: Array.isArray(pos) && pos.length === 3 ? [rnd(pos[0], 3), rnd(pos[2], 3)] : null,
+          facing: plain(v.FacingDirection), window: plain(v.Window), window_timer: plain(v.WindowTimer),
+          hurt_global: plain(v.GlobalHurtboxState), velocity: plain(v.Velocity) });
       } else if (e.u16 >= 0 && "_SimulatedOrSpectatedPosition" in v) {
         const c = { slot: e.u16, character: name, entity: idx };
         // Forsburn's clones are character entities of their own; they name their owner
@@ -936,7 +961,7 @@
       out.clock_remaining_s = rnd(Math.max(0, tm * 60 - elapsed), 3);
     }
     for (const c of chars) { const p = players[c.slot]; if (p) { c.player = p.name; c.stocks = p.stocks; } }
-    out.characters = chars; out.platforms = plats;
+    out.characters = chars; out.platforms = plats; out.articles = arts;
     return out;
   }
 
@@ -946,9 +971,23 @@
     const anims = [], animIdx = new Map();
     const aid = (s) => { if (s == null) return null; if (!animIdx.has(s)) { animIdx.set(s, anims.length); anims.push(s); } return animIdx.get(s); };
     const chars = new Map(), plats = new Map(), gframe = [], clock = [];
+    // articles: one record per lifetime (entity ids are reused), arrays from `start`
+    const outArts = [], liveArts = new Map();
     frames.forEach((f, i) => {
       gframe.push(f.gameplay_frame ?? null);
       clock.push(f.clock_remaining_s == null ? null : Math.round(f.clock_remaining_s * 100));
+      for (const a of f.articles || []) {
+        let cur = liveArts.get(a.entity);
+        if (!cur || cur.art !== a.art || cur.start + cur.x.length !== i) {
+          cur = { entity: a.entity, type: a.type, art: a.art, owner: a.owner, start: i, x: [], y: [], facing: [],
+            window: [], window_timer: [], hurt_global: [], vx: [], vy: [] };
+          liveArts.set(a.entity, cur); outArts.push(cur);
+        }
+        const pos = a.position || [null, null], vel = Array.isArray(a.velocity) ? a.velocity : [null, null];
+        cur.x.push(rnd(pos[0], 2)); cur.y.push(rnd(pos[1], 2)); cur.facing.push(num(a.facing));
+        cur.window.push(num(a.window)); cur.window_timer.push(num(a.window_timer)); cur.hurt_global.push(num(a.hurt_global));
+        cur.vx.push(rnd(vel[0], 2)); cur.vy.push(rnd(vel[1], 2));
+      }
       for (const c of f.characters) {
         if (!chars.has(c.entity)) chars.set(c.entity, { slot: c.slot, character: c.character, entity: c.entity, cols: {} });
         if (c.owner != null && chars.get(c.entity).owner == null) chars.get(c.entity).owner = c.owner;
@@ -1009,7 +1048,7 @@
       character_states: enumDict(enums.ERivalsCharacterState || CHARACTER_STATES),
       format: "rivals2-replay-compact/1", file: fileName, stage: splitAsset(h.stage_skin), frame_count: n,
       tick_rate: prof.tick_rate, input_bits: bits, clock_start_gameplay_frame: CLOCK_START_FRAME,
-      gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats,
+      gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats, articles: outArts,
       decode: { stop, errors: [], decoder: "js" },
     };
   }

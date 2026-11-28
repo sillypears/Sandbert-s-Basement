@@ -85,7 +85,20 @@
     text-overflow: ellipsis; white-space: nowrap; }
   #controls { display: flex; gap: 8px; align-items: center; padding: 8px 16px 12px;
     background: var(--panel); flex-wrap: wrap; }
-  #scrub { flex: 1; min-width: 160px; accent-color: var(--accent); }
+  /* scrub bar: custom track/thumb so event ticks line up exactly (thumb 14px) */
+  .scrubwrap { position: relative; flex: 1; min-width: 160px; height: 28px; display: flex; align-items: center; }
+  #scrub { width: 100%; height: 28px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
+  #scrub::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line); }
+  #scrub::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+  #scrub::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px;
+    border-radius: 50%; background: var(--accent); border: none; }
+  #scrub::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: none; }
+  .ticks { position: absolute; inset: 0; pointer-events: none; }
+  .tick { position: absolute; top: 2px; width: 3px; height: 8px; margin-left: -1.5px; border-radius: 1px;
+    pointer-events: auto; cursor: pointer; }
+  .tick:hover::after { content: attr(data-label); position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+    white-space: nowrap; padding: 2px 6px; font-size: 11px; color: var(--text); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 4px; z-index: 5; }
   .hint { color: var(--muted); font-size: 11px; }
   @media (max-width: 640px) {
     .pcard { min-width: 0; width: 100%; }
@@ -141,7 +154,7 @@
     <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
     <option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
   </select>
-  <input type="range" id="scrub" min="0" max="0" value="0">
+  <div class="scrubwrap"><input type="range" id="scrub" min="0" max="0" value="0"><div class="ticks" id="ticks"></div></div>
   <label class="hint"><input type="checkbox" id="follow" checked> follow camera</label>
   <label class="hint"><input type="checkbox" id="showSil" checked> silhouettes</label>
   <label class="hint"><input type="checkbox" id="showHurt"> hurtboxes</label>
@@ -182,15 +195,49 @@ function load(doc, name) {
   }
   bitOf = {};
   for (const [b, n] of Object.entries(R.input_bits || {})) bitOf[n.replace(/\?$/, "")] = Number(b);
-  $("fname").textContent = (name || R.file) + "  —  " + (R.stage || "");
+  $("fname").textContent = (name || R.file) + "  —  " + (R.stage || "") +
+    // JSON saved before articles were exported: say so instead of silently showing none
+    (!("articles" in R) ? "  (older JSON: no projectiles; open the .rpl to see them)" : "");
   $("drop").classList.add("hidden");
   $("save").disabled = false;
   $("scrub").max = R.frame_count - 1;
   computeCamera();
   computeHits();
   buildHud();
-  setFrame(0);
+  buildTicks();
+  // every match intro is 120 frames: open at the last intro frame
+  setFrame(Math.min(INTRO_FRAMES - 1, R.frame_count - 1));
   for (const p of new Set(R.characters.map((c) => c.pack))) RR.loadChar(p).then(() => draw());
+  if (R.articles && R.articles.length) RR.loadArticles().then(() => draw());
+}
+
+// ---------------------------------------------------------------- playbar events
+const INTRO_FRAMES = 120;
+// ticks on the scrub bar: game start, and every stock lost (in that player's colour);
+// hover for the label, click to jump there
+function buildTicks() {
+  const box = $("ticks"); box.innerHTML = "";
+  const n = R.frame_count, ev = [];
+  if (n > INTRO_FRAMES) ev.push({ f: INTRO_FRAMES, label: "Game start", col: "#e6e9ee" });
+  R.characters.forEach((c, ci) => {
+    if (c.ownerChar || !c.stocks) return;
+    const col = PCOL[c.slot % 4] || PCOL[ci % 4];
+    let lost = 0;
+    for (let f = 1; f < n; f++) {
+      const a = c.stocks[f - 1], b = c.stocks[f];
+      if (a == null || b == null || b >= a) continue;
+      lost += a - b;
+      ev.push({ f, label: c.player + " lost stock " + lost + " (frame " + f + ")", col });
+    }
+  });
+  for (const e of ev) {
+    const t = document.createElement("div");
+    t.className = "tick"; t.style.background = e.col;
+    t.style.left = "calc(7px + (100% - 14px) * " + (n > 1 ? e.f / (n - 1) : 0) + ")";
+    t.dataset.label = e.label; t.title = e.label;
+    t.onclick = () => { togglePlay(false); setFrame(e.f); };
+    box.appendChild(t);
+  }
 }
 
 // ---------------------------------------------------------------- camera
@@ -345,33 +392,10 @@ function draw() {
       ctx.strokeStyle = col; ctx.lineWidth = 3 * d; ctx.stroke();
     }
     if (showHit && pose && pose.att) {
-      for (const hb of activeHitboxes(c, frame, pose)) {
-        const hx = x + face * hb.x, hy = y + hb.y;
-        ctx.beginPath(); ctx.arc(T.X(hx), T.Y(hy), Math.max(2, hb.r * T.s), 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255,60,60,0.30)"; ctx.fill();
-        ctx.lineWidth = 2 * d; ctx.strokeStyle = "rgba(255,90,90,0.95)"; ctx.stroke();
-        // knockback direction: the listed angle (mirrored when facing left), the
-        // attacker's velocity, or away from the attacker's centre (seen from the
-        // middle of this hitbox)
-        let ka = null, angText = "", ring = false;
-        if (hb.mode === "velocity") {
-          const vx = c.vx ? c.vx[frame] : null, vy = c.vy ? c.vy[frame] : null;
-          if (vx != null && Math.hypot(vx, vy) > 0.01) ka = Math.atan2(vy, vx) * 180 / Math.PI;
-          angText = " along motion";
-        } else if (hb.mode === "away") {
-          const cy0 = y + ((c.ecb_bottom[frame] ?? 0) + (c.ecb_top[frame] ?? 180)) / 2;
-          // centred on the attacker: launches outward in every direction
-          if (Math.hypot(hx - x, hy - cy0) < hb.r * 0.35) ring = true;
-          else ka = Math.atan2(hy - cy0, hx - x) * 180 / Math.PI;
-          angText = " away";
-        } else if (hb.angle != null) {
-          ka = face > 0 ? hb.angle : 180 - hb.angle;
-          angText = " " + hb.angle + "°";
-        }
-        if (ka != null) drawKbArrow(T.X(hx), T.Y(hy), ka, Math.max(2, hb.r * T.s), d);
-        if (ring) for (let a = 0; a < 360; a += 45) drawKbArrow(T.X(hx), T.Y(hy), a, Math.max(2, hb.r * T.s), d);
-        if (hb.dmg != null) hitLabels.push([T.X(hx), T.Y(hy), hb.dmg + "%" + angText]);
-      }
+      const host = { x, cy: y + ((c.ecb_bottom[frame] ?? 0) + (c.ecb_top[frame] ?? 180)) / 2,
+        vx: c.vx ? c.vx[frame] : null, vy: c.vy ? c.vy[frame] : null };
+      for (const hb of activeHitboxes(c, frame, pose))
+        drawHitbox(hb, x + face * hb.x, y + hb.y, face, host, T, d, hitLabels);
     }
     // labels
     ctx.textAlign = "center"; ctx.fillStyle = "#e6e9ee";
@@ -395,6 +419,7 @@ function draw() {
       }
     }
   });
+  drawArticles(T, d, hitLabels, showHit, showHurt, showAnim);
   ctx.font = 600 + " " + 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#ffd0d0"; ctx.textAlign = "center";
   for (const [lx2, ly2, t] of hitLabels) ctx.fillText(t, lx2, ly2 + 4 * d);
   if ($("showDI").checked) R.characters.forEach((c, ci) => drawDI(c, ci, T, d));
@@ -620,7 +645,7 @@ function activeHitboxes(c, f, pose) {
   const win = pose.att.windows[wi];
   if (!win || wt == null) return out;
   for (const h of win.hits) {
-    if (wt < h.start || wt >= h.start + h.len) continue;
+    if (!hitWindowActive(h, wt)) continue;
     const hb = pose.att.hitboxes[h.name];
     if (!hb) continue;
     const bp = pose.A.bones[hb.bone];
@@ -628,10 +653,141 @@ function activeHitboxes(c, f, pose) {
     const props = pose.att.props[hb.props] || {};
     // Offset is in the attack's UE space: X forward, Z up (first pass)
     out.push({ x: p[0] + hb.offset[0], y: p[1] + hb.offset[2], r: hb.radius,
-      dmg: props.damage, angle: props.angle, mode: props.mode || null, name: h.name });
+      dmg: props.damage, angle: props.angle, mode: props.mode || null, response: hb.response, name: h.name });
   }
   return out;
 }
+// Articles (projectiles / spawned objects, from the replay's article entities) with
+// data from articles.js (ART_* assets): a body circle in the owner's colour, simple
+// hurtbox shapes, and the hitboxes of the article's current window. Positions are the
+// article's root; hitbox/hurtbox offsets are X forward (mirrored by facing), Z up.
+// Hitboxes on animated bones (a few, e.g. Loxodont's lava bursts) are not drawn.
+function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
+  if (!R.articles || !R.articles.length) return;
+  const data = RR.articles || {};
+  for (const a of R.articles) {
+    const i = frame - a.start;
+    if (i < 0 || i >= a.x.length || a.x[i] == null) continue;
+    const x = a.x[i], y = a.y[i], face = a.facing[i] || 1, A = data[a.art];
+    const owner = R.characters.find((c) => c.entity === a.owner);
+    const col = owner ? (PCOL[owner.slot % 4] || "#c8c8c8") : "#c8c8c8";
+    const r = Math.max(4 * d, ((A && (A.ecb || (A.hurt[0] && A.hurt[0].r))) || 14) * T.s);
+    // hitboxes first, so a projectile's body stays visible on top of its hitbox
+    if (showHit && A) {
+      const w = A.windows[a.window[i]], wt = a.window_timer[i];
+      if (w && wt != null) for (const h of w.hits) {
+        if (!hitWindowActive(h, wt)) continue;
+        const hb = A.hitboxes[h.name];
+        if (!hb || hb.animated) continue;
+        const pr = A.props[hb.props] || {};
+        drawHitbox({ r: hb.radius, dmg: pr.damage, angle: pr.angle, mode: pr.mode || null, response: hb.response },
+          x + face * hb.offset[0], y + hb.offset[1], face, { x, cy: y, vx: a.vx[i], vy: a.vy[i] }, T, d, hitLabels);
+      }
+    }
+    const vx = a.vx[i] ?? 0, vy = a.vy[i] ?? 0, tether = !!(A && A.tether), fast = !tether && Math.hypot(vx, vy) > 6;
+    if (tether && a.x[0] != null) {
+      // tether (Ranno's tongue, Slade's hooks, Galvan's claw): the article is the tip;
+      // draw it attached from its spawn point, carried along with the owner
+      let ox = a.x[0], oy = a.y[0];
+      if (owner && owner.x[a.start] != null && owner.x[frame] != null) {
+        ox += owner.x[frame] - owner.x[a.start]; oy += owner.y[frame] - owner.y[a.start];
+      }
+      ctx.beginPath(); ctx.moveTo(T.X(ox), T.Y(oy)); ctx.lineTo(T.X(x), T.Y(y));
+      ctx.strokeStyle = col; ctx.lineWidth = 6 * d; ctx.lineCap = "round"; ctx.stroke();
+      ctx.strokeStyle = "#0f1216"; ctx.lineWidth = 1.5 * d; ctx.stroke(); ctx.lineCap = "butt";
+      ctx.beginPath(); ctx.arc(T.X(x), T.Y(y), 6 * d, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+    } else if (fast) {
+      // moving projectile (e.g. Ranno's darts, 45 units/frame): streak from where it
+      // was last frame, and a solid pointed body aimed along its velocity
+      const back = Math.min(3, i);   // streak over the last 3 frames (or 1 frame of velocity)
+      const px = back && a.x[i - back] != null ? a.x[i - back] : x - vx, py = back && a.y[i - back] != null ? a.y[i - back] : y - vy;
+      const grad = ctx.createLinearGradient(T.X(px), T.Y(py), T.X(x), T.Y(y));
+      grad.addColorStop(0, col + "00"); grad.addColorStop(1, col + "cc");
+      ctx.beginPath(); ctx.moveTo(T.X(px), T.Y(py)); ctx.lineTo(T.X(x), T.Y(y));
+      ctx.strokeStyle = grad; ctx.lineWidth = 5 * d; ctx.lineCap = "round"; ctx.stroke(); ctx.lineCap = "butt";
+      const th = Math.atan2(-vy, vx), L = Math.max(20 * d, r * 1.6), Wd = Math.max(6 * d, r * 0.6);
+      const cx = T.X(x), cy = T.Y(y), ux = Math.cos(th), uy = Math.sin(th);
+      ctx.beginPath();
+      ctx.moveTo(cx + ux * L * 0.6, cy + uy * L * 0.6);
+      ctx.lineTo(cx - ux * L * 0.4 - uy * Wd, cy - uy * L * 0.4 + ux * Wd);
+      ctx.lineTo(cx - ux * L * 0.2, cy - uy * L * 0.2);
+      ctx.lineTo(cx - ux * L * 0.4 + uy * Wd, cy - uy * L * 0.4 - ux * Wd);
+      ctx.closePath();
+      ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1 * d; ctx.strokeStyle = "#0f1216"; ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(T.X(x), T.Y(y), r, 0, Math.PI * 2);
+      ctx.fillStyle = col + "40"; ctx.fill();
+      ctx.lineWidth = 1.5 * d; ctx.strokeStyle = col; ctx.stroke();
+      ctx.beginPath(); ctx.arc(T.X(x), T.Y(y), 2.5 * d, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+    }
+    if (showHurt && A) {
+      const g = a.hurt_global[i];
+      for (const h of A.hurt) {
+        const def = R.hurtbox_states ? Object.keys(R.hurtbox_states).find((k) => R.hurtbox_states[k] === h.state) : null;
+        const cls = hurtClass(g != null && g !== 11 ? g : (def != null ? Number(def) : 11));
+        if (!cls) continue;
+        const ax = T.X(x + face * h.a[0]), ay = T.Y(y + h.a[1]), rr = Math.max(1.5, h.r * T.s);
+        const bx = h.b ? T.X(x + face * h.b[0]) : ax, by = h.b ? T.Y(y + h.b[1]) : ay;
+        const th = Math.atan2(by - ay, bx - ax);
+        ctx.beginPath();
+        ctx.arc(ax, ay, rr, th + Math.PI / 2, th + 3 * Math.PI / 2);
+        ctx.arc(bx, by, rr, th - Math.PI / 2, th + Math.PI / 2);
+        ctx.closePath();
+        ctx.fillStyle = HURT_COL[cls][0]; ctx.fill();
+        ctx.lineWidth = 1.5 * d; ctx.strokeStyle = HURT_COL[cls][1]; ctx.stroke();
+      }
+    }
+    if (showAnim) {
+      ctx.font = 10 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#8c95a3"; ctx.textAlign = "center";
+      const wn = !fast && A && A.windows[a.window[i]] ? " · " + A.windows[a.window[i]].name : "";
+      ctx.fillText((A ? A.name : a.art || a.type) + wn, T.X(x), T.Y(y) + r + 12 * d);
+    }
+  }
+}
+// One active hitbox: red circle, knockback arrow on its edge, and a damage/angle
+// label. The arrow shows the listed angle (mirrored when the host faces left), the
+// host's velocity ("along motion"), or away from the host's centre ("away"; a ring of
+// arrows when the hitbox sits on that centre). host = {x, cy, vx, vy}: the character
+// or article the hitbox belongs to.
+// colours by HitResponse: hit red, grab purple, detection (no damage) dashed yellow,
+// projectile-killing dashed cyan
+const HIT_STYLE = {
+  Hit: { fill: "rgba(255,60,60,0.30)", line: "rgba(255,90,90,0.95)" },
+  Grab: { fill: "rgba(170,90,255,0.28)", line: "rgba(200,130,255,0.95)", word: "grab" },
+  HitGrab: { fill: "rgba(170,90,255,0.28)", line: "rgba(200,130,255,0.95)", word: "hit/grab" },
+  Detect: { fill: "rgba(255,211,79,0.08)", line: "rgba(255,211,79,0.9)", dash: true, word: "detect" },
+  DetectAll: { fill: "rgba(255,211,79,0.08)", line: "rgba(255,211,79,0.9)", dash: true, word: "detect" },
+  KillProjectiles: { fill: "rgba(79,220,255,0.10)", line: "rgba(79,220,255,0.9)", dash: true, word: "kills projectiles" },
+};
+function drawHitbox(hb, hx, hy, face, host, T, d, hitLabels) {
+  const rad = Math.max(2, hb.r * T.s), st = HIT_STYLE[hb.response] || HIT_STYLE.Hit;
+  ctx.beginPath(); ctx.arc(T.X(hx), T.Y(hy), rad, 0, Math.PI * 2);
+  ctx.fillStyle = st.fill; ctx.fill();
+  if (st.dash) ctx.setLineDash([6 * d, 4 * d]);
+  ctx.lineWidth = 2 * d; ctx.strokeStyle = st.line; ctx.stroke(); ctx.setLineDash([]);
+  if (hb.dmg == null) {                     // no on-hit properties: grab / detection
+    if (st.word) hitLabels.push([T.X(hx), T.Y(hy), st.word]);
+    return;
+  }
+  let ka = null, angText = "", ring = false;
+  if (hb.mode === "velocity") {
+    if (host.vx != null && Math.hypot(host.vx, host.vy) > 0.01) ka = Math.atan2(host.vy, host.vx) * 180 / Math.PI;
+    angText = " along motion";
+  } else if (hb.mode === "away") {
+    if (Math.hypot(hx - host.x, hy - host.cy) < hb.r * 0.35) ring = true;
+    else ka = Math.atan2(hy - host.cy, hx - host.x) * 180 / Math.PI;
+    angText = " away";
+  } else if (hb.angle != null) {
+    ka = face > 0 ? hb.angle : 180 - hb.angle;
+    angText = " " + hb.angle + "°";
+  }
+  if (ka != null) drawKbArrow(T.X(hx), T.Y(hy), ka, rad, d);
+  if (ring) for (let a = 0; a < 360; a += 45) drawKbArrow(T.X(hx), T.Y(hy), a, rad, d);
+  hitLabels.push([T.X(hx), T.Y(hy), hb.dmg + "%" + angText + (st.word && hb.response !== "Hit" ? " " + st.word : "")]);
+}
+// is a HitboxWindow entry active at this window frame? LengthInFrames 0 means "until
+// the window ends" (e.g. Absa bair: Sweetspot @0+1, Sour @1+0 in a 4-frame window)
+function hitWindowActive(h, wt) { return wt >= h.start && (h.len > 0 ? wt < h.start + h.len : true); }
 // knockback arrow on the edge of a hitbox circle, pointing out along the launch
 // direction (screen space; angle in degrees, 0 = right, 90 = up; rad = circle radius)
 function drawKbArrow(cx, cy, a, rad, d) {
@@ -845,11 +1001,12 @@ $("file").onchange = (e) => e.target.files[0] && readFile(e.target.files[0]);
 document.addEventListener("dragover", (e) => { e.preventDefault(); });
 document.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
 const src = new URLSearchParams(location.search).get("src");
-const startFrame = Number(new URLSearchParams(location.search).get("frame") || 0);
+const frameParam = new URLSearchParams(location.search).get("frame");
+const startFrame = frameParam != null && frameParam !== "" ? Number(frameParam) : null;
 if (src) {
   if (/\.rpl$/i.test(src)) openReplay(src.split("/").pop(), () => fetch(src).then((r) => r.arrayBuffer()))
-    .then(() => { if (startFrame) setFrame(startFrame); }).catch((e) => console.warn("load failed", e));
-  else fetch(src).then((r) => r.json()).then((d) => { load(d, src); if (startFrame) setFrame(startFrame); })
+    .then(() => { if (startFrame != null) setFrame(startFrame); }).catch((e) => console.warn("load failed", e));
+  else fetch(src).then((r) => r.json()).then((d) => { load(d, src); if (startFrame != null) setFrame(startFrame); })
     .catch((e) => console.warn("load failed", e));
 }
 window.addEventListener("resize", resize);
