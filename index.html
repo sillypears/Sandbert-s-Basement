@@ -115,7 +115,7 @@
 <header>
   <div class="brand">
     <a href="?src=samples/sample_replay.json" rel="noopener"><img class="logo" src="images/13240985.png" alt="" ></a>
-    <div class="brand-text"><h1>Sandbert's Basement</h1><div class="support" id="support"></div></div>
+    <div class="brand-text"><h1 id="title">Sandbert's Basement</h1><div class="support" id="support"></div></div>
   </div>
   <span class="file center" id="fname">no replay loaded</span>
   <div class="right">
@@ -165,6 +165,7 @@
 </div>
 <script src="rivals-replay.js"></script>
 <script src="builds/index.js"></script>
+<script src="version.js"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -936,6 +937,16 @@ document.addEventListener("keydown", (e) => {
 
 // ---------------------------------------------------------------- loading
 let busy = false;
+// hover text on the title: deploy number and time (version.js, written by deploy.sh)
+(function () {
+  const v = RR.version;
+  let t = "Local build (not deployed)";
+  if (v && v.version) {
+    const when = new Date(v.date);
+    t = "v" + v.version + " · deployed " + (isNaN(when) ? v.date : when.toLocaleString());
+  }
+  $("title").title = t;
+})();
 function supportedText() {
   const labels = (RR.knownBuilds || []).map((p) => (RR.buildLabels || {})[p] || p);
   return labels.length ? labels.join(", ") : "no game versions";
