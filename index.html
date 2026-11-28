@@ -350,7 +350,27 @@ function draw() {
         ctx.beginPath(); ctx.arc(T.X(hx), T.Y(hy), Math.max(2, hb.r * T.s), 0, Math.PI * 2);
         ctx.fillStyle = "rgba(255,60,60,0.30)"; ctx.fill();
         ctx.lineWidth = 2 * d; ctx.strokeStyle = "rgba(255,90,90,0.95)"; ctx.stroke();
-        if (hb.dmg != null) hitLabels.push([T.X(hx), T.Y(hy), hb.dmg + "%" + (hb.angle != null ? " " + hb.angle + "°" : "")]);
+        // knockback direction: the listed angle (mirrored when facing left), the
+        // attacker's velocity, or away from the attacker's centre (seen from the
+        // middle of this hitbox)
+        let ka = null, angText = "", ring = false;
+        if (hb.mode === "velocity") {
+          const vx = c.vx ? c.vx[frame] : null, vy = c.vy ? c.vy[frame] : null;
+          if (vx != null && Math.hypot(vx, vy) > 0.01) ka = Math.atan2(vy, vx) * 180 / Math.PI;
+          angText = " along motion";
+        } else if (hb.mode === "away") {
+          const cy0 = y + ((c.ecb_bottom[frame] ?? 0) + (c.ecb_top[frame] ?? 180)) / 2;
+          // centred on the attacker: launches outward in every direction
+          if (Math.hypot(hx - x, hy - cy0) < hb.r * 0.35) ring = true;
+          else ka = Math.atan2(hy - cy0, hx - x) * 180 / Math.PI;
+          angText = " away";
+        } else if (hb.angle != null) {
+          ka = face > 0 ? hb.angle : 180 - hb.angle;
+          angText = " " + hb.angle + "°";
+        }
+        if (ka != null) drawKbArrow(T.X(hx), T.Y(hy), ka, Math.max(2, hb.r * T.s), d);
+        if (ring) for (let a = 0; a < 360; a += 45) drawKbArrow(T.X(hx), T.Y(hy), a, Math.max(2, hb.r * T.s), d);
+        if (hb.dmg != null) hitLabels.push([T.X(hx), T.Y(hy), hb.dmg + "%" + angText]);
       }
     }
     // labels
@@ -404,7 +424,15 @@ function computeHits() {
       const post = [c.kbx[e], c.kby[e]];
       const a0 = deg(pre), a1 = deg(post);
       let delta = a1 - a0; while (delta > 180) delta -= 360; while (delta <= -180) delta += 360;
-      const sx = c.sx[e - 1] ?? 0, sy = c.sy[e - 1] ?? 0, smag = Math.hypot(sx, sy);
+      // the game reads the stick on the DI frame or the one before (both seen in
+      // replays): show the sample that explains the rotation
+      const M0 = maxDI(a0, c.dup_attack ? c.dup_attack[e - 1] : 0);
+      let si = e - 1, bestErr = Infinity;
+      for (const k of [e - 1, e, e - 2]) {
+        const err = Math.abs(diShift(a0, c.sx[k] ?? 0, c.sy[k] ?? 0, M0) - angNorm(deg(c.kbx[e] != null ? [c.kbx[e], c.kby[e]] : pre) - deg(pre)));
+        if (err < bestErr - 1e-6) { bestErr = err; si = k; }
+      }
+      const sx = c.sx[si] ?? 0, sy = c.sy[si] ?? 0, smag = Math.hypot(sx, sy);
       const side = Math.sign(c.x[e] || 0) || 1;      // which side of the stage
       const r0 = Math.PI / 180;
       const up = Math.sin(a1 * r0) - Math.sin(a0 * r0), out = (Math.cos(a1 * r0) - Math.cos(a0 * r0)) * side;
@@ -416,9 +444,28 @@ function computeHits() {
       }
       const kind = words.join(" & ") || "slight";
       let end = Math.min(n - 1, e + 45);
-      c.hits.push({ h: f, e, end, pre, post, a0, a1, delta, kind,
+      // The DI options the game allowed for this hit (rule from the exe, see maxDI):
+      // full DI to either side rotates the launch by +-max, none leaves it.
+      const fold = Math.min(Math.abs(angNorm(a0)), 180 - Math.abs(angNorm(a0)));
+      const canDI = !(c.grounded && c.grounded[f] && fold <= 23);
+      const M = M0;
+      const opts = [];
+      if (canDI) {
+        const outward = (a) => Math.cos(a * r0) * side, upness = (a) => Math.sin(a * r0);
+        let p = a0 + M, q = a0 - M;
+        const byOut = Math.abs(outward(p) - outward(q)) >= 0.05;
+        const pName = byOut ? (outward(p) > outward(q) ? "out" : "in") : (upness(p) > upness(q) ? "up" : "down");
+        const qName = { out: "in", in: "out", up: "down", down: "up" }[pName];
+        opts.push({ name: pName, a: p, sign: 1 }, { name: qName, a: q, sign: -1 });
+      }
+      // which option was used: full one way, full the other, none, or in between
+      let used = Math.abs(delta) < 1 ? "none" : null;
+      for (const o of opts) if (Math.abs(delta - o.sign * M) < 1) used = o.name;
+      const usedText = !canDI ? "can't DI (grounded hit)" : used === "none" ? "no DI" :
+        used ? "full DI " + used : "partial DI " + (delta > 0 ? "+" : "") + delta.toFixed(0) + "° " + kind;
+      c.hits.push({ h: f, e, end, pre, post, a0, a1, delta, kind, canDI, M, opts, used,
         stick: smag > 0.1 ? (Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360 : null, smag, by: c.hit_by ? c.hit_by[f] : null,
-        dmg: d1 - d0, label: (Math.abs(delta) < 1.5 ? "no DI" : "DI " + (delta > 0 ? "+" : "") + delta.toFixed(0) + "° " + kind) +
+        dmg: d1 - d0, label: usedText + (canDI ? " (max ±" + M.toFixed(0) + "°)" : "") +
           (smag > 0.1 ? " · stick " + ((Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360).toFixed(0) + "°" : " · no stick") });
     }
     // a later hit cuts an earlier display window short
@@ -426,6 +473,24 @@ function computeHits() {
   }
 }
 function deg(v) { return (Math.atan2(v[1], v[0]) * 180 / Math.PI + 360) % 360; }
+function angNorm(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
+// Maximum DI for a launch angle, from the exe (GetMaxDIAngle, sub_1466AA630, 1.7.5):
+// 18 deg, up to 24 for launches near straight down (within 70 deg of 270, tapering to
+// 18 at 90 deg away), +3 per repeat of the same attack by the same player
+// (HitData.DuplicateAttackCount, 0..2). The stick's share is sin^2 of its angle to the
+// launch, at full tilt from 90% (sub_1466A9C60). Grounded hits launched within 23 deg
+// of horizontal can't be DI'd. Checked against 396 replay hits: 84% exact, the rest
+// mostly knockback changes that aren't DI.
+function diShift(a0, sx, sy, M) {        // rotation the game applies for a stick
+  const m = Math.max(0, Math.min(1, Math.hypot(sx, sy) * 1.11111));
+  if (!m) return 0;
+  const dd = angNorm(a0 - Math.atan2(sy, sx) * 180 / Math.PI), s2 = Math.sin(dd * Math.PI / 180) ** 2;
+  return m * M * (dd < 0 ? s2 : -s2);
+}
+function maxDI(a0, dup) {
+  const v = Math.max(70, Math.min(90, Math.abs(angNorm(270 - a0))));
+  return 18 + (6 - (v - 70) * 0.3) + 3 * Math.max(0, Math.min(2, dup || 0));
+}
 function drawDI(c, ci, T, d) {
   const ev = (c.hits || []).find((h) => frame >= h.h && frame <= h.end);
   if (!ev) return;
@@ -448,8 +513,34 @@ function drawDI(c, ci, T, d) {
     started ? ctx.lineTo(px, py) : ctx.moveTo(px, py); started = true;
   }
   ctx.strokeStyle = col + "88"; ctx.lineWidth = 2 * d; ctx.stroke();
-  ray(ev.pre, [6, 5], "rgba(230,233,238,0.7)", 2);                 // no-DI launch
-  const tip = ray(ev.post, [], col, 3);                             // DI'd launch
+  // the DI options this hit allowed: the fan of every reachable angle, full DI each
+  // way and no DI (grey; the one that was used in the player's colour), then the
+  // actual launch on top
+  const GREY = "rgba(170,178,190,0.75)";
+  // rays are as long as the launch (in knockback units * K), but at least ~110 px
+  // on screen so weak hits still show a readable fan
+  const mag = Math.max(Math.hypot(ev.pre[0], ev.pre[1]), (110 * d) / (T.s * K));
+  const at = (a) => [Math.cos(a * Math.PI / 180) * mag, Math.sin(a * Math.PI / 180) * mag];
+  const tag = (pt, text, color, a) => {
+    const r = a * Math.PI / 180, off = 14 * d;
+    ctx.font = 600 + " " + 11 * d + "px system-ui, sans-serif"; ctx.textAlign = "center";
+    ctx.fillStyle = color; ctx.fillText(text, pt[0] + Math.cos(r) * off, pt[1] - Math.sin(r) * off + 4 * d);
+  };
+  if (ev.canDI && ev.M) {
+    ctx.beginPath(); ctx.moveTo(T.X(lx), T.Y(ly));
+    for (let i = 0; i <= 24; i++) {
+      const v = at(ev.a0 - ev.M + (2 * ev.M * i) / 24);
+      ctx.lineTo(T.X(lx + v[0] * K), T.Y(ly + v[1] * K));
+    }
+    ctx.closePath(); ctx.fillStyle = "rgba(170,178,190,0.12)"; ctx.fill();
+    for (const o of ev.opts) {
+      const on = ev.used === o.name;
+      tag(ray(at(o.a), [], on ? col : GREY, on ? 2.5 : 1.5), o.name, on ? col : GREY, o.a);
+    }
+  }
+  const noneOn = ev.used === "none" || !ev.canDI;
+  tag(ray(at(ev.a0), [6, 5], noneOn ? col : GREY, 2), "no DI", noneOn ? col : GREY, ev.a0);
+  const tip = ray(at(ev.a1), [], col, 3);                           // DI'd launch
   const th = Math.atan2(-(ev.post[1]), ev.post[0]);                 // arrow head (screen space)
   ctx.beginPath(); ctx.moveTo(tip[0], tip[1]);
   ctx.lineTo(tip[0] - 12 * d * Math.cos(th - 0.4), tip[1] - 12 * d * Math.sin(th - 0.4));
@@ -537,9 +628,27 @@ function activeHitboxes(c, f, pose) {
     const props = pose.att.props[hb.props] || {};
     // Offset is in the attack's UE space: X forward, Z up (first pass)
     out.push({ x: p[0] + hb.offset[0], y: p[1] + hb.offset[2], r: hb.radius,
-      dmg: props.damage, angle: props.angle, name: h.name });
+      dmg: props.damage, angle: props.angle, mode: props.mode || null, name: h.name });
   }
   return out;
+}
+// knockback arrow on the edge of a hitbox circle, pointing out along the launch
+// direction (screen space; angle in degrees, 0 = right, 90 = up; rad = circle radius)
+function drawKbArrow(cx, cy, a, rad, d) {
+  const r = a * Math.PI / 180, ux = Math.cos(r), uy = -Math.sin(r);
+  const len = Math.max(10 * d, Math.min(rad * 0.6, 22 * d));         // shaft length
+  const ex = cx + ux * (rad + len * 0.45), ey = cy + uy * (rad + len * 0.45);   // tip just outside
+  const sx = ex - ux * len, sy = ey - uy * len;
+  const th = Math.atan2(uy, ux), hl = Math.min(8 * d, len * 0.6);
+  const path = () => {
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey);
+    ctx.moveTo(ex - hl * Math.cos(th - 0.45), ey - hl * Math.sin(th - 0.45)); ctx.lineTo(ex, ey);
+    ctx.lineTo(ex - hl * Math.cos(th + 0.45), ey - hl * Math.sin(th + 0.45));
+  };
+  ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  path(); ctx.strokeStyle = "rgba(20,10,10,0.85)"; ctx.lineWidth = 4.5 * d; ctx.stroke();   // outline
+  path(); ctx.strokeStyle = "#fff4f0"; ctx.lineWidth = 2 * d; ctx.stroke();
+  ctx.restore();
 }
 function shortAnim(s) {
   if (!s) return "";

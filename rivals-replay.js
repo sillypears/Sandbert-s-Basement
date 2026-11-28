@@ -910,6 +910,7 @@
         c.hurt_global = plain(v.GlobalHurtboxState);
         c.kb_velocity = plain(v.KnockbackVelocity); c.hitpause_joy_angle = plain(v.HitpauseJoystickAngle);
         c.hit_by = plain(get(v, ["HitData", "LastHitboxData", "LastHitboxPlayerIndex"]));
+        c.dup_attack = plain(get(v, ["HitData", "DuplicateAttackCount"]));
         c.hurt_info = (plain(v.HurtboxInfo) || []).filter(isPlainObj).map((h) => [h.HurtboxBoneName, h.HurtboxState]);
         const ih = plain(v.InputHistory) || {};
         c.inputs_down = ih.InputsDown;
@@ -962,7 +963,7 @@
         put("hurt_global", num(c.hurt_global));
         const kb = Array.isArray(c.kb_velocity) && c.kb_velocity.length === 2 ? c.kb_velocity : [null, null];
         put("kbx", rnd(kb[0], 3)); put("kby", rnd(kb[1], 3));
-        put("hp_angle", num(c.hitpause_joy_angle)); put("hit_by", num(c.hit_by));
+        put("hp_angle", num(c.hitpause_joy_angle)); put("hit_by", num(c.hit_by)); put("dup_attack", num(c.dup_attack));
         const hi = c.hurt_info || [], cur = chars.get(c.entity);
         if (!cur.hurt_names) cur.hurt_names = hi.map((h) => h[0]);
         put("hurt_states", JSON.stringify(hi.map((h) => h[0])) === JSON.stringify(cur.hurt_names) ? hi.map((h) => h[1]) : null);
