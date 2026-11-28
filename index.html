@@ -21,6 +21,15 @@
   #about p { margin: 0 0 10px; }
   #about .note { color: var(--muted); font-size: 12px; }
   #about button { margin-top: 6px; }
+  /* "Open link" dialog */
+  #linkdlg { width: min(520px, calc(100vw - 32px)); padding: 18px 20px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--panel); color: var(--text); }
+  #linkdlg::backdrop { background: rgba(5, 7, 10, 0.7); }
+  #linkdlg h2 { margin: 0 0 10px; font-size: 16px; }
+  #linkdlg input { width: 100%; box-sizing: border-box; padding: 7px 9px; font: inherit; color: var(--text);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  #linkdlg .note { color: var(--muted); font-size: 12px; margin: 8px 0 12px; line-height: 1.45; }
+  #linkdlg .row { display: flex; justify-content: flex-end; gap: 8px; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
   body { display: flex; flex-direction: column; }
@@ -150,6 +159,9 @@
     header .frameinfo .gf { display: none; }
     header .right button, header .right .loadbtn { order: 4; padding: 3px 8px; font-size: 12px; }
   }
+  /* header buttons: full labels, short ones on narrow phones so all four fit one row */
+  header .sm { display: none; }
+  @media (max-width: 520px) { header .lg { display: none; } header .sm { display: inline; } }
   .logo { width: 32px; height: 32px; flex: none; border-radius: 8px; display: block; }
   .github { width: 24px; height: 24px; flex: none; border-radius: 8px; display: block; }
 
@@ -166,9 +178,10 @@
   <div class="right">
     <span class="frameinfo" id="frameinfo"></span>
     <span class="clock" id="clock">-:--.--</span>
-    <button id="save" title="Download the decoded compact JSON" disabled>Save JSON</button>
-    <label class="loadbtn">Open replay<input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
-    <a class="loadbtn" href="https://github.com/sillypears/Sandbert-s-Basement/issues/new" target="_blank" rel="noopener">Open Issue</a>
+    <button id="save" title="Download the decoded compact JSON" disabled><span class="lg">Save JSON</span><span class="sm">Save</span></button>
+    <label class="loadbtn" title="Open a replay file"><span class="lg">Open replay</span><span class="sm">Open</span><input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
+    <button id="openlink" title="Open a replay from a web address"><span class="lg">Open link</span><span class="sm">Link</span></button>
+    <a class="loadbtn" href="https://github.com/sillypears/Sandbert-s-Basement/issues/new" target="_blank" rel="noopener" title="Report an issue on GitHub"><span class="lg">Open Issue</span><span class="sm">Issue</span></a>
   </div>
 </header>
 <div id="stage">
@@ -179,6 +192,16 @@
     Windows: %LOCALAPPDATA%\Rivals2\Saved\Replays</span></div></div>
 </div>
 <div id="hud"></div>
+<dialog id="linkdlg" aria-labelledby="linkTitle">
+  <form method="dialog">
+    <h2 id="linkTitle">Open a replay link</h2>
+    <input id="linkurl" type="url" placeholder="https://example.org/event/station1_game7.rpl" autocomplete="off">
+    <p class="note">A .rpl replay or a saved .json. The site hosting it has to allow other sites to read
+      the file (the header <code>Access-Control-Allow-Origin</code>); GitHub links work. The page address
+      updates to a shareable link.</p>
+    <div class="row"><button type="button" onclick="this.closest('dialog').close('cancel')">Cancel</button><button value="open">Open</button></div>
+  </form>
+</dialog>
 <dialog id="about" aria-labelledby="aboutTitle">
   <h2 id="aboutTitle">This project was built with AI</h2>
   <p>The initial research was started by me in IDA Pro but I quickly realized how AI would speed this up for me.</p>
@@ -1051,7 +1074,7 @@ document.addEventListener("keyup", (e) => {
   if (!$("about").open) $("about").showModal();
 });
 document.addEventListener("keydown", (e) => {
-  if ($("about").open) return;
+  if ($("about").open || $("linkdlg").open) return;
   if (e.target.tagName === "INPUT" && e.target.type !== "range") return;
   if (e.code === "Space" || e.code === "KeyS") { e.preventDefault(); togglePlay(); }
   else if (e.code === "ArrowRight" || e.code === "KeyD") { e.preventDefault(); togglePlay(false); setFrame(frame + (e.shiftKey ? 10 : 1)); }
@@ -1099,7 +1122,14 @@ async function openReplay(name, getBuffer) {
   busy = true; togglePlay(false);
   const file = { name };
   showMessage("Decoding <b>" + esc(name) + "</b>…<br><span class='hint' id='prog'>reading file</span>");
-  const buf = await getBuffer();
+  let buf;
+  try { buf = await getBuffer(); }
+  catch (e) {                         // download failed: say why instead of hanging on "reading file"
+    busy = false;
+    showMessage("<b>Couldn't load " + esc(name) + "</b><br>" + esc(e.message) +
+      "<br><span class='hint'>Drop a replay here or use Open replay instead.</span>");
+    return;
+  }
   try {
     const doc = await RR.decodeReplay(buf, file.name, {
       onProgress: (frac, done, total) => { const el = $("prog"); if (el) el.textContent = Math.round(frac * 100) + "%  (" + done + " / " + total + " frames)"; },
@@ -1134,15 +1164,50 @@ $("save").onclick = () => {
 $("file").onchange = (e) => e.target.files[0] && readFile(e.target.files[0]);
 document.addEventListener("dragover", (e) => { e.preventDefault(); });
 document.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
+// ?src=<url>: open a replay (.rpl) or compact JSON from a link, e.g. one hosted by a
+// tournament. Another site's file can only be read if its server allows it (CORS:
+// Access-Control-Allow-Origin). GitHub page links (github.com/<owner>/<repo>/raw|blob/...)
+// redirect without that header, so they are fetched from raw.githubusercontent.com.
+function remoteSource(src) {
+  let u;
+  try { u = new URL(src, location.href); } catch (_) { return null; }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  const m = u.hostname === "github.com" && u.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:raw|blob)\/(.+)$/);
+  if (m) u = new URL("https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/" + m[3]);
+  let name = u.pathname.split("/").pop() || "replay";
+  try { name = decodeURIComponent(name); } catch (_) {}
+  return { url: u.href, name, rpl: /\.rpl$/i.test(name) };
+}
+async function fetchSource(url) {
+  let r;
+  try { r = await fetch(url); }
+  catch (_) {
+    throw new Error("The server didn't allow this site to read the file, or couldn't be reached. " +
+      "Whoever hosts it needs to send the header Access-Control-Allow-Origin: * for it.");
+  }
+  if (!r.ok) throw new Error("The server answered HTTP " + r.status + (r.status === 404 ? " (file not found)" : "") + ".");
+  return r;
+}
 const src = new URLSearchParams(location.search).get("src");
 const frameParam = new URLSearchParams(location.search).get("frame");
 const startFrame = frameParam != null && frameParam !== "" ? Number(frameParam) : null;
-if (src) {
-  if (/\.rpl$/i.test(src)) openReplay(src.split("/").pop(), () => fetch(src).then((r) => r.arrayBuffer()))
-    .then(() => { if (startFrame != null) setFrame(startFrame); }).catch((e) => console.warn("load failed", e));
-  else fetch(src).then((r) => r.json()).then((d) => { load(d, src); if (startFrame != null) setFrame(startFrame); })
-    .catch((e) => console.warn("load failed", e));
+function openSource(link, frameAt) {
+  const s = remoteSource(link);
+  const jump = () => { if (frameAt != null && R) setFrame(frameAt); };
+  if (!s) { showMessage("<b>That link isn't a valid web address.</b>"); return; }
+  if (s.rpl) openReplay(s.name, () => fetchSource(s.url).then((r) => r.arrayBuffer())).then(jump);
+  else fetchSource(s.url).then((r) => r.json()).then((d) => { load(d, s.name); jump(); })
+    .catch((e) => showMessage("<b>Couldn't load " + esc(s.name) + "</b><br>" + esc(e.message)));
 }
+if (src) openSource(src, startFrame);
+// "Open link": same as ?src=, and the address bar becomes that shareable link
+$("openlink").onclick = () => { $("linkurl").value = ""; $("linkdlg").showModal(); $("linkurl").focus(); };
+$("linkdlg").addEventListener("close", () => {
+  const link = $("linkurl").value.trim();
+  if ($("linkdlg").returnValue !== "open" || !link) return;
+  try { history.replaceState(null, "", location.pathname + "?src=" + encodeURIComponent(link)); } catch (_) {}
+  openSource(link, null);
+});
 window.addEventListener("resize", resize);
 resize();
 </script>
