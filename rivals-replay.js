@@ -71,6 +71,13 @@
     return Object.assign(meta, { anims });
   }
   RR.decodePack = decodePack;
+  // Data files (character packs, article data, build files) load after the page, so a
+  // hard reload doesn't refresh them and browsers may reuse stale cached copies. On the
+  // published site version.js carries the deploy number (?v=<number>: a new deploy is
+  // never mixed with an older one's files); a local copy has none, so it uses a token
+  // per page load and always fetches them fresh.
+  const PAGE_LOAD = Date.now().toString(36);
+  const bust = () => (RR.version && RR.version.version ? "?v=" + RR.version.version : "?t=" + PAGE_LOAD);
   // article data (tools/silhouette/build_articles.js): loaded once, on demand
   RR.articles = null;
   RR.registerArticles = (a) => { RR.articles = a; };
@@ -80,7 +87,7 @@
     if (typeof document === "undefined") return Promise.resolve(null);
     if (!articlesLoad) articlesLoad = new Promise((res) => {
       const s = document.createElement("script");
-      s.src = (baseUrl || "") + "articles.js";
+      s.src = (baseUrl || "") + "articles.js" + bust();
       s.onload = () => res(RR.articles); s.onerror = () => res(null);
       document.head.appendChild(s);
     });
@@ -92,7 +99,7 @@
     if (typeof document === "undefined" || !name) return Promise.resolve(null);
     if (!charLoads[name]) charLoads[name] = new Promise((res) => {
       const s = document.createElement("script");
-      s.src = (baseUrl || "chars/") + name + ".js";
+      s.src = (baseUrl || "chars/") + name + ".js" + bust();
       s.onload = () => res(charDecodes[name] || RR.chars[name] || null);
       s.onerror = () => res(null);
       document.head.appendChild(s);
@@ -773,12 +780,17 @@
   // ------------------------------------------------------------ timeline
   const CLOCK_START_FRAME = 100;
   // InputHistory bits (see rivals_replay/timeline.py for provenance)
+  // InputsDown / InputsPressed bits: the exe's ERivalsBufferedInputAction (bit n = value
+  // n), checked against a recorded button test; taunts are d-pad Up/Down/Left/Right
   const INPUT_BITS = {
     0x1: "stick_left", 0x2: "stick_right", 0x4: "stick_down", 0x8: "stick_up",
-    0x10: "flick_left", 0x20: "flick_right", 0x40: "flick_down", 0x80: "flick_up?",
+    0x10: "flick_left", 0x20: "flick_right", 0x40: "flick_down", 0x80: "flick_up",
     0x100: "cstick_left", 0x200: "cstick_right", 0x400: "cstick_down", 0x800: "cstick_up",
-    0x1000: "attack", 0x2000: "grab", 0x4000: "jump", 0x8000: "full_hop?", 0x10000: "short_hop",
-    0x20000: "parry", 0x40000: "shield", 0x400000: "special", 0x800000: "strong", 0x1000000: "dpad_up",
+    0x1000: "attack", 0x2000: "grab", 0x4000: "jump", 0x8000: "full_hop", 0x10000: "short_hop",
+    0x20000: "parry", 0x40000: "shield", 0x80000: "shield2", 0x100000: "shield3", 0x200000: "shield4",
+    0x400000: "special", 0x800000: "strong",
+    0x1000000: "taunt_up", 0x2000000: "taunt_down", 0x4000000: "taunt_left", 0x8000000: "taunt_right",
+    0x10000000: "all_taunt", 0x20000000: "walk",
   };
   RR.INPUT_BITS = INPUT_BITS;
   // ERivalsHurtboxState (enum table read from the exe in IDA)
@@ -837,7 +849,7 @@
       return Promise.reject(new Unsupported("This replay was recorded on a game version this viewer does not support yet (protocol " + protocol + ")."));
     return new Promise((res, rej) => {
       const s = document.createElement("script");
-      s.src = (baseUrl || "builds/") + protocol + ".js";
+      s.src = (baseUrl || "builds/") + protocol + ".js" + bust();
       s.onload = () => RR.builds[protocol] ? res(RR.builds[protocol]) : rej(new Unsupported("build file did not register " + protocol));
       s.onerror = () => rej(new Unsupported("could not load build data for protocol " + protocol));
       document.head.appendChild(s);

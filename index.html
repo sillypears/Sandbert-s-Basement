@@ -110,6 +110,10 @@
     .anim { max-width: 100%; }
     .btns { width: 100%; grid-template-columns: repeat(9, 1fr); }
     .btns span { min-width: 0; padding: 3px 0; font-size: 9.5px; }
+    /* playback buttons on top, the playbar full width below them, then the toggles */
+    #controls { flex-wrap: wrap; row-gap: 6px; }
+    .scrubwrap { flex-basis: 100%; order: 1; }
+    #controls .toggle { order: 2; }
     header { grid-template-columns: 1fr; }
     header .brand, header .file, header .right { justify-self: stretch; }
     header .file { max-width: 100%; text-align: left; }
@@ -165,13 +169,13 @@
     <option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
   </select>
   <div class="scrubwrap"><input type="range" id="scrub" min="0" max="0" value="0"><div class="ticks" id="ticks"></div></div>
-  <label class="hint"><input type="checkbox" id="follow" checked> follow camera</label>
-  <label class="hint"><input type="checkbox" id="showSil" checked> silhouettes</label>
-  <label class="hint"><input type="checkbox" id="showHurt"> hurtboxes</label>
-  <label class="hint"><input type="checkbox" id="showEcb"> ECB</label>
-  <label class="hint"><input type="checkbox" id="showHit" checked> hitboxes</label>
-  <label class="hint"><input type="checkbox" id="showDI" checked> DI</label>
-  <label class="hint"><input type="checkbox" id="showAnim" checked> animation names</label>
+  <label class="hint toggle"><input type="checkbox" id="follow" checked> follow camera</label>
+  <label class="hint toggle"><input type="checkbox" id="showSil" checked> outlines</label>
+  <label class="hint toggle"><input type="checkbox" id="showHurt"> hurtbox</label>
+  <label class="hint toggle"><input type="checkbox" id="showEcb"> ECB</label>
+  <label class="hint toggle"><input type="checkbox" id="showHit" checked> hitbox</label>
+  <label class="hint toggle"><input type="checkbox" id="showDI" checked> DI</label>
+  <label class="hint toggle"><input type="checkbox" id="showAnim" checked> anim names</label>
 </div>
 <script src="rivals-replay.js"></script>
 <script src="builds/index.js"></script>
@@ -181,10 +185,12 @@
 const $ = (id) => document.getElementById(id);
 const css = getComputedStyle(document.documentElement);
 const PCOL = ["--p1", "--p2", "--p3", "--p4"].map((v) => css.getPropertyValue(v).trim());
-const BUTTONS = [ // label, bit-name in input_bits
-  ["A", "attack"], ["B", "special"], ["Strong", "strong"],
-  ["Jump", "jump"], ["Short", "short_hop"], ["Grab", "grab"],
-  ["Shield", "shield"], ["Parry", "parry"], ["D-up", "dpad_up"],
+const BUTTONS = [ // label, bit names in input_bits (lit if any is held)
+  ["A", ["attack"]], ["B", ["special"]], ["St", ["strong"]],
+  ["J", ["jump"]], ["Short", ["short_hop"]], ["G", ["grab"]],
+  ["Sh", ["shield", "shield2", "shield3", "shield4"]], ["P", ["parry"]],
+  // any d-pad direction taunts ("dpad_up" is the name in JSON saved before 2026-11-28)
+  ["T", ["taunt_up", "taunt_down", "taunt_left", "taunt_right", "all_taunt", "dpad_up"]],
 ];
 
 let R = null;          // loaded replay
@@ -664,7 +670,8 @@ function activeHitboxes(c, f, pose) {
     const props = pose.att.props[hb.props] || {};
     // Offset is in the attack's UE space: X forward, Z up (first pass)
     out.push({ x: p[0] + hb.offset[0], y: p[1] + hb.offset[2], r: hb.radius,
-      dmg: props.damage, angle: props.angle, mode: props.mode || null, response: hb.response, name: h.name });
+      dmg: props.damage, angle: props.angle, mode: props.mode || null, response: hb.response,
+      rev: !!props.rev, revSpeed: !!props.revSpeed, name: h.name });
   }
   return out;
 }
@@ -691,7 +698,8 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
         const hb = A.hitboxes[h.name];
         if (!hb || hb.animated) continue;
         const pr = A.props[hb.props] || {};
-        drawHitbox({ r: hb.radius, dmg: pr.damage, angle: pr.angle, mode: pr.mode || null, response: hb.response },
+        drawHitbox({ r: hb.radius, dmg: pr.damage, angle: pr.angle, mode: pr.mode || null, response: hb.response,
+          rev: !!pr.rev, revSpeed: !!pr.revSpeed },
           x + face * hb.offset[0], y + hb.offset[1], face, { x, cy: y, vx: a.vx[i], vy: a.vy[i] }, T, d, hitLabels);
       }
     }
@@ -791,6 +799,11 @@ function drawHitbox(hb, hx, hy, face, host, T, d, hitLabels) {
   } else if (hb.angle != null) {
     ka = face > 0 ? hb.angle : 180 - hb.angle;
     angText = " " + hb.angle + "°";
+    // reverse hit (bCanReverse): something behind the host is launched backward, so a
+    // hitbox behind it (e.g. a back air) points back; checked on 285 replay hits.
+    // bReverseBasedOnHorizontalSpeed decides by the host moving backward instead.
+    const reversed = hb.rev ? (hx - host.x) * face < -1 : hb.revSpeed ? (host.vx || 0) * face < 0 : false;
+    if (reversed) { ka = 180 - ka; angText += " rev"; }
   }
   if (ka != null) drawKbArrow(T.X(hx), T.Y(hy), ka, rad, d);
   if (ring) for (let a = 0; a < 360; a += 45) drawKbArrow(T.X(hx), T.Y(hy), a, rad, d);
@@ -857,7 +870,7 @@ function updateHud() {
     h.lastdi.textContent = last ? "last DI (frame " + last.e + "): " + last.label : "";
     const held = c.inputs[f] || 0, pressed = c.pressed[f] || 0;
     h.btns.forEach((el, i) => {
-      const bit = bitOf[BUTTONS[i][1]] || 0;
+      const bit = BUTTONS[i][1].reduce((m, n) => m | (bitOf[n] || 0), 0);
       el.classList.toggle("on", !!(held & bit));
       el.classList.toggle("press", !!(pressed & bit));
     });
