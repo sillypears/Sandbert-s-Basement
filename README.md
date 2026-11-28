@@ -1,0 +1,32 @@
+# Sandbert's Basement
+
+A companion tool to review replays for Rivals of Aether 2. The site allows for frame by frame deconstructing of replay files (in known formats) to show how and what was happening at the time during each game. 
+
+At the moment it only works on the following versions of the game (I believe I'll need to create a profile for every protocol version that gets created by the game)
+* 1.7.5 - 11-19-2026 - 31335
+
+## Current features:
+
+* Hitboxes
+* Model sillouettes
+* Hurtboxes
+* DI lines
+* Animation names
+* ECB location
+
+## Controls
+
+Use `Left`/`Right` arrows (or `A`/`D`) to move frames.
+
+Use `Space` (or `S`) to let it play
+
+## **DISCLAIMER**
+The majority of the original work for decompiling and understanding replay file formats was started by me manually looking at the replays in a hex viewer and seeing how the game handles it in [IDA Pro](https://hex-rays.com/ida-pro) (I even pay for a license!). I've been doing this kind of thing for 20+ years. With me being old I don't have the time I used to have to spend 18+ hours a day for weeks/months/years, I do indeed use LLMs as a tool to eventually speed up the work I do. 
+
+For this, I have an MCP plugin setup in IDA Pro 9.5 (I started this using IDA Pro 9.2) which exponentially speeds up the way I can do this kind of research. I have a nuanced take on how AI can and should be used. That boils down to:
+
+> If this is something you can do manually, then I'm generally okay with using an AI to speed it up, because you'll have the ability to judge the output. Using it to supplant learning is bad. Learning is powerful. 
+
+Not everyone will agree with this. AI vegans have their justifications for their takes. E/acc have theirs. Make up your own mind based on actual information. No just with this, but with everything.  
+
+I'm just a rando on the internet who sometimes gets more out of digging into assembly code of a game than actually playing it. Hard stuck plat :)
