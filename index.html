@@ -32,7 +32,9 @@
   header .right { justify-self: end; display: flex; gap: 12px; align-items: center; white-space: nowrap; }
   header .right button, header .right .loadbtn { white-space: nowrap; }
   header h1 { font-size: 15px; margin: 0; font-weight: 600; }
-  .brand { display: flex; flex-direction: column; gap: 1px; }
+  /* logo on the left, title + "supported game versions" line stacked beside it */
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .support { font-size: 11px; color: var(--muted); }
   .support em { color: var(--accent); font-style: italic; font-weight: 600; }
   /* supported game versions: hover (or tap/focus) popup, so the list can grow freely */
@@ -92,11 +94,16 @@
     header .file { max-width: 100%; text-align: left; }
     header .right { justify-content: space-between; flex-wrap: wrap; }
   }
+  .logo { width: 32px; height: 32px; flex: none; border-radius: 8px; display: block; }
+
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><h1>Sandbert's Basement</h1><div class="support" id="support"></div></div>
+  <div class="brand">
+    <a href="?src=samples/pears-vs-enetick-g1.json" rel="noopener"><img class="logo" src="images/13240985.png" alt="" ></a>
+    <div class="brand-text"><h1>Sandbert's Basement</h1><div class="support" id="support"></div></div>
+  </div>
   <span class="file center" id="fname">no replay loaded</span>
   <div class="right">
     <span class="frameinfo" id="frameinfo"></span>
@@ -104,6 +111,7 @@
     <button id="save" title="Download the decoded compact JSON" disabled>Save JSON</button>
     <label class="loadbtn">Open replay<input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
     <a class="loadbtn" href="https://github.com/sillypears/Sandbert-s-Basement/issues/new" target="_blank" rel="noopener">Open Issue</a>
+  </div>
   </div>
 </header>
 <div id="stage">
@@ -126,9 +134,9 @@
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <div id="controls">
-  <button id="play" title="Space">Play</button>
-  <button id="back" title="Left arrow (Shift = 10)">&#9664; 1</button>
-  <button id="fwd" title="Right arrow (Shift = 10)">1 &#9654;</button>
+  <button id="play" title="Space or S">Play</button>
+  <button id="back" title="<- or A (Shift = -10)">&#9664; 1</button>
+  <button id="fwd" title="-> or D (Shift = +10)">1 &#9654;</button>
   <select id="speed" title="Playback speed">
     <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
     <option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
@@ -656,9 +664,9 @@ document.addEventListener("keyup", (e) => {
 document.addEventListener("keydown", (e) => {
   if ($("about").open) return;
   if (e.target.tagName === "INPUT" && e.target.type !== "range") return;
-  if (e.code === "Space") { e.preventDefault(); togglePlay(); }
-  else if (e.code === "ArrowRight") { e.preventDefault(); togglePlay(false); setFrame(frame + (e.shiftKey ? 10 : 1)); }
-  else if (e.code === "ArrowLeft") { e.preventDefault(); togglePlay(false); setFrame(frame - (e.shiftKey ? 10 : 1)); }
+  if (e.code === "Space" || e.code === "KeyS") { e.preventDefault(); togglePlay(); }
+  else if (e.code === "ArrowRight" || e.code === "KeyD") { e.preventDefault(); togglePlay(false); setFrame(frame + (e.shiftKey ? 10 : 1)); }
+  else if (e.code === "ArrowLeft" || e.code === "KeyA") { e.preventDefault(); togglePlay(false); setFrame(frame - (e.shiftKey ? 10 : 1)); }
 });
 
 // ---------------------------------------------------------------- loading
