@@ -106,6 +106,19 @@
     color: var(--muted); text-align: center; border: 1px solid transparent; min-width: 44px; }
   .btns span.on { background: var(--btn-on); color: #111; font-weight: 600; }
   .btns span.press { border-color: var(--accent); }
+  /* split jump button: J | S | F, each third lights on its own */
+  .btns span.split { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 0; overflow: hidden; }
+  .btns span.split i { font-style: normal; padding: 2px 0; border: 1px solid transparent; }
+  .btns span.split i + i { box-shadow: inset 1px 0 0 var(--line); }
+  .btns span.split i.on { background: var(--btn-on); color: #111; font-weight: 600; }
+  .btns span.split i.press { border-color: var(--accent); }
+  /* overlay label across a split button (shield: "Sh" over four bindings) */
+  .btns span.split { position: relative; }
+  .btns span.split i:empty::before { content: "\00a0"; }          /* keep empty parts full height */
+  .btns span.split .ov { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; color: var(--muted); font-weight: normal; }
+  .btns span.split:has(i.on) .ov { color: var(--text); font-weight: 600;   /* lit: readable over the lit quarter */
+    text-shadow: 0 0 2px #0f1216, 0 0 2px #0f1216, 0 0 3px #0f1216; }
   .anim { color: var(--muted); font-size: 11px; max-width: 300px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; }
   #controls { display: flex; gap: 8px; align-items: center; padding: 8px 16px 12px;
@@ -284,13 +297,31 @@ function setSlotColor(slot, col) {
   try { col ? localStorage.setItem("rr.pcol." + slot, col) : localStorage.removeItem("rr.pcol." + slot); } catch (_) {}
   buildHud(); buildTicks(); draw(); updateHud();
 }
-const BUTTONS = [ // label, bit names in input_bits (lit if any is held)
+// [label, bit names in input_bits (lit if any is held)], or a split button:
+// [title, null, [[label, bit names, title], ...], overlay label?] with one lit segment
+// per part; an overlay label is written across the whole button instead of per part
+const BUTTONS = [
   ["A", ["attack"]], ["B", ["special"]], ["St", ["strong"]],
-  ["J", ["jump"]], ["Short", ["short_hop"]], ["G", ["grab"]],
-  ["Sh", ["shield", "shield2", "shield3", "shield4"]], ["P", ["parry"]],
-  // any d-pad direction taunts ("dpad_up" is the name in JSON saved before 2026-11-28)
-  ["T", ["taunt_up", "taunt_down", "taunt_left", "taunt_right", "all_taunt", "dpad_up"]],
+  ["Jump: J = jump button, S = short hop button, F = full hop button", null, [
+    ["J", ["jump"], "Jump button (tap = short hop, hold = full hop)"],
+    ["S", ["short_hop"], "Short hop button"],
+    ["F", ["full_hop"], "Full hop button"]]],
+  ["G", ["grab"]],
+  ["Shield: the lit quarter shows which of the four shield bindings is held", null, [
+    ["", ["shield"], "Shield binding 1"], ["", ["shield2"], "Shield binding 2"],
+    ["", ["shield3"], "Shield binding 3"], ["", ["shield4"], "Shield binding 4"]], "Sh"],
+  ["P", ["parry"]],
+  // taunts: one part per d-pad direction (ETauntInputDirection: Up, Down, Left, Right);
+  // "all_taunt" lights every part; "dpad_up" is taunt up in JSON saved before 2026-11-28
+  ["Taunt: one part per d-pad direction", null, [
+    ["↑", ["taunt_up", "all_taunt", "dpad_up"], "Taunt up (d-pad up)"],
+    ["↓", ["taunt_down", "all_taunt"], "Taunt down (d-pad down)"],
+    ["←", ["taunt_left", "all_taunt"], "Taunt left (d-pad left)"],
+    ["→", ["taunt_right", "all_taunt"], "Taunt right (d-pad right)"]]],
+  ["W", ["walk"]],    // walk modifier: held to walk instead of dash/run
 ];
+
+const BTN_TITLES = { A: "Attack", B: "Special", St: "Strong", G: "Grab", P: "Parry", W: "Walk (held: walk instead of dash)" };
 
 let R = null;          // loaded replay
 let frame = 0, playing = false, last = 0, acc = 0;
@@ -971,13 +1002,25 @@ function buildHud() {
       '<div class="pchar">' + esc(c.character) + " · slot " + (c.slot + 1) + '</div>' +
       '<div class="pdmg">0%</div><div class="stocks"></div></div>' +
       '<div class="pmid"><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div></div>' +
-      '<div class="btns">' + BUTTONS.map(([l]) => "<span>" + l + "</span>").join("") + "</div>";
+      '<div class="btns">' + BUTTONS.map(([l, , parts, ov]) => parts
+        ? '<span class="split" title="' + esc(l) + '">' + parts.map(([pl, , pt]) => '<i title="' + esc(pt) + '">' + pl + "</i>").join("") +
+          (ov ? '<b class="ov">' + ov + "</b>" : "") + "</span>"
+        : "<span" + (BTN_TITLES[l] ? ' title="' + esc(BTN_TITLES[l]) + '"' : "") + ">" + l + "</span>").join("") + "</div>";
     $("hud").appendChild(card);
     card.querySelector(".swatch").onclick = (e) => { e.stopPropagation(); openColorPicker(c, e.currentTarget); };
     hudEls.push({ c, col, dmg: card.querySelector(".pdmg"), stocks: card.querySelector(".stocks"),
       cv: card.querySelector("canvas"), anim: card.querySelector(".anim"), lastdi: card.querySelector(".lastdi"),
-      btns: [...card.querySelectorAll(".btns span")] });
+      lights: lightList(card) });
   });
+}
+// every element that lights up on the card, with the input bits it shows
+function lightList(card) {
+  const cells = [...card.querySelectorAll(".btns > span")], out = [];
+  BUTTONS.forEach(([, names, parts], i) => {
+    if (parts) [...cells[i].querySelectorAll(":scope > i")].forEach((el, k) => out.push({ el, names: parts[k][1] }));
+    else out.push({ el: cells[i], names });
+  });
+  return out;
 }
 function updateHud() {
   for (const h of hudEls) {
@@ -991,12 +1034,14 @@ function updateHud() {
     h.anim.textContent = a == null ? stName : shortAnim(R.animations[a]) + "  ·  " + stName;
     const last = (c.hits || []).filter((ev) => ev.e <= f).pop();
     h.lastdi.textContent = last ? "last DI (frame " + last.e + "): " + last.label : "";
-    const held = c.inputs[f] || 0, pressed = c.pressed[f] || 0;
-    h.btns.forEach((el, i) => {
-      const bit = BUTTONS[i][1].reduce((m, n) => m | (bitOf[n] || 0), 0);
+    // "press" outline: the replay's InputsPressed, or the first frame an input is held
+    // (InputsPressed misses many of them, e.g. shield bindings, full hop, walk, taunts)
+    const held = c.inputs[f] || 0, pressed = (c.pressed[f] || 0) | (held & ~(f > 0 ? c.inputs[f - 1] || 0 : 0));
+    for (const { el, names } of h.lights) {
+      const bit = names.reduce((m, n) => m | (bitOf[n] || 0), 0);
       el.classList.toggle("on", !!(held & bit));
       el.classList.toggle("press", !!(pressed & bit));
-    });
+    }
     drawSticks(h.cv, c.sx[f], c.sy[f], c.cx[f], c.cy[f], h.col);
   }
 }
