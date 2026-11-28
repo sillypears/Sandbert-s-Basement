@@ -14,6 +14,10 @@ At the moment it only works on the following versions of the game (I believe I'l
 * Animation names
 * ECB location
 
+## TODO
+
+* Render articles (projectiles) 
+
 ## Controls
 
 Use `Left`/`Right` arrows (or `A`/`D`) to move frames.
