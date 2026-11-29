@@ -4,7 +4,7 @@
  * snapshot.py, entity.py, timeline.py, compact.py). The Python code is the
  * reference implementation; semantics and IDA provenance are documented there
  * and in re_notes/serializer/NOTES_1.7.5.md. Output of decodeReplay() is the
- * same "rivals2-replay-compact/1" document that `python -m rivals_replay
+ * same "rivals2-replay-compact/2" document that `python -m rivals_replay
  * compact` writes.
  *
  * Per-build data (profile + schema) is registered with RR.registerBuild() by
@@ -40,7 +40,7 @@
     const uv = () => { let n = 0, m = 1, b; do { b = buf[pos++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; };
     const sv = () => { const n = uv(); return n % 2 ? -(n + 1) / 2 : n / 2; };
     const anims = {};
-    for (const [name, n, hurtLen] of c.anims) {
+    for (const [name, n, hurtLen, rate] of c.anims) {
       const polys = new Array(n);
       for (let f = 0; f < n; f++) {
         const loops = new Array(uv());
@@ -64,7 +64,7 @@
         for (let i = 0; i < hurtLen; i++) { prev[i] += sv(); fr[i] = prev[i] / 10; }
         hurt[f] = fr;
       }
-      anims[name] = { n, polys, bones, hurt };
+      anims[name] = rate ? { n, polys, bones, hurt, rate } : { n, polys, bones, hurt };
     }
     if (pos !== buf.length) throw new Error("pack data length mismatch");
     const { data, format, anims: _list, bones: _bones, ...meta } = c;
@@ -922,7 +922,7 @@
         const gs = v.GameplaySession || {};
         game = { gameplay_frame: plain(gs.GameplayFrame), time_setting_min: plain(v.TimeSettingInMinutes) };
       } else if (name === "rivalsplayerentity") {
-        players[e.u16] = { name: plain(v.DisplayName), stocks: plain(v.StocksRemaining) };
+        players[e.u16] = { name: plain(v.DisplayName), tag: plain(v.PlayerTagName), stocks: plain(v.StocksRemaining) };
       } else if ("ArticleData" in v) {
         // articles (projectiles, spawned objects): ArticleData names the ART_* asset
         const pos = plain(e.u16 >= 0 ? v._SimulatedOrSpectatedPosition : v._NeitherSimulatedNorSpectatedPosition);
@@ -972,7 +972,7 @@
       const elapsed = Math.max(0, gf - CLOCK_START_FRAME) / 60.0;
       out.clock_remaining_s = rnd(Math.max(0, tm * 60 - elapsed), 3);
     }
-    for (const c of chars) { const p = players[c.slot]; if (p) { c.player = p.name; c.stocks = p.stocks; } }
+    for (const c of chars) { const p = players[c.slot]; if (p) { c.player = p.name; c.tag = p.tag; c.stocks = p.stocks; } }
     out.characters = chars; out.platforms = plats; out.articles = arts;
     return out;
   }
@@ -1037,12 +1037,17 @@
         plats.get(p.entity).x[i] = rnd(pos[0], 2); plats.get(p.entity).y[i] = rnd(pos[1], 2);
       }
     });
-    const names = {};
-    for (const f of frames) for (const c of f.characters) if (c.player && !(c.slot in names)) names[c.slot] = c.player;
+    const names = {}, tags = {};
+    for (const f of frames) for (const c of f.characters) {
+      if (c.player && !(c.slot in names)) names[c.slot] = c.player;
+      if (c.tag && !(c.slot in tags)) tags[c.slot] = c.tag;
+    }
     const outChars = [...chars.keys()].sort((a, b) => (chars.get(a).slot - chars.get(b).slot) || (a - b)).map((k) => {
       const c = chars.get(k); let nm = names[c.slot];
       if (!nm) for (const p of fn.players) { const code = (p.char_code || "").toLowerCase(); if (code && (c.character || "").startsWith(code)) { nm = p.name; break; } }
-      const o = { slot: c.slot, character: c.character, entity: c.entity, player: nm || "P" + (c.slot + 1) };
+      const o = { slot: c.slot, character: c.character, entity: c.entity, player: nm || "P" + (c.slot + 1),
+        // both names: the in-game tag (always set) and the online name (online only)
+        tag: tags[c.slot] ?? null, online_name: names[c.slot] ?? null };
       if (c.owner != null) o.owner = c.owner;
       if (c.hurt_names) o.hurt_names = c.hurt_names;
       return Object.assign(o, c.cols);
@@ -1058,7 +1063,7 @@
       // state names come with the build (read from that exe); 1.7.5 tables as fallback
       hurtbox_states: enumDict(enums.ERivalsHurtboxState || HURTBOX_STATES),
       character_states: enumDict(enums.ERivalsCharacterState || CHARACTER_STATES),
-      format: "rivals2-replay-compact/1", file: fileName, stage: splitAsset(h.stage_skin), frame_count: n,
+      format: "rivals2-replay-compact/2", file: fileName, stage: splitAsset(h.stage_skin), frame_count: n,
       tick_rate: prof.tick_rate, input_bits: bits, clock_start_gameplay_frame: CLOCK_START_FRAME,
       gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats, articles: outArts,
       decode: { stop, errors: [], decoder: "js" },

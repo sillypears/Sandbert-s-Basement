@@ -242,6 +242,7 @@
   <label class="hint toggle"><input type="checkbox" id="showHit" checked> hitbox</label>
   <label class="hint toggle"><input type="checkbox" id="showDI" checked> DI</label>
   <label class="hint toggle"><input type="checkbox" id="showAnim" checked> anim names</label>
+  <label class="hint toggle" title="Show online names instead of in-game tags (online matches only)"><input type="checkbox" id="showOnline"> online names</label>
 </div>
 <script src="rivals-replay.js"></script>
 <script src="builds/index.js"></script>
@@ -275,7 +276,7 @@ function openColorPicker(c, anchor) {
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") pop.hidden = true; });
   }
   const cur = slotColor(c.slot);
-  pop.querySelector(".t").textContent = c.player + "'s colour (slot " + (c.slot + 1) + ")";
+  pop.querySelector(".t").textContent = nameOf(c) + "'s colour (slot " + (c.slot + 1) + ")";
   const grid = pop.querySelector(".grid"); grid.innerHTML = "";
   for (const col of PALETTE) {
     const b = document.createElement("button");
@@ -312,9 +313,9 @@ const BUTTONS = [
     ["", ["shield3"], "Shield binding 3"], ["", ["shield4"], "Shield binding 4"]], "Sh"],
   ["P", ["parry"]],
   // taunts: one part per d-pad direction (ETauntInputDirection: Up, Down, Left, Right);
-  // "all_taunt" lights every part; "dpad_up" is taunt up in JSON saved before 2026-11-28
+  // "all_taunt" lights every part
   ["Taunt: one part per d-pad direction", null, [
-    ["↑", ["taunt_up", "all_taunt", "dpad_up"], "Taunt up (d-pad up)"],
+    ["↑", ["taunt_up", "all_taunt"], "Taunt up (d-pad up)"],
     ["↓", ["taunt_down", "all_taunt"], "Taunt down (d-pad down)"],
     ["←", ["taunt_left", "all_taunt"], "Taunt left (d-pad left)"],
     ["→", ["taunt_right", "all_taunt"], "Taunt right (d-pad right)"]]],
@@ -326,10 +327,21 @@ const BTN_TITLES = { A: "Attack", B: "Special", St: "Strong", G: "Grab", P: "Par
 let R = null;          // loaded replay
 let frame = 0, playing = false, last = 0, acc = 0;
 let bitOf = {};        // name -> bit
+// player name shown everywhere: the in-game tag (every replay has one), or the online
+// name with the "online names" toggle (online matches only; locally there is none)
+function nameOf(c) {
+  return ($("showOnline").checked && c.online_name) || c.tag || c.player;
+}
 
+const COMPACT_FORMAT = "rivals2-replay-compact/2";
 function load(doc, name) {
-  if (!doc || !String(doc.format || "").startsWith("rivals2-replay-compact/")) {
-    alert("Not a rivals2-replay-compact file"); return;
+  const fmt = String((doc && doc.format) || "");
+  if (fmt !== COMPACT_FORMAT) {
+    showMessage(fmt.startsWith("rivals2-replay-compact/")
+      ? "<b>This JSON was made by an older version of the viewer.</b><br>Regenerate it: open the original " +
+        ".rpl here and use Save JSON, or run <code>python -m rivals_replay compact</code>."
+      : "<b>That file isn't a replay JSON from this viewer.</b><br>Open a .rpl replay, or a JSON saved with Save JSON.");
+    return;
   }
   R = doc;
   // entities owned by a character (Forsburn's clones) are drawn with the owner's
@@ -342,9 +354,7 @@ function load(doc, name) {
   }
   bitOf = {};
   for (const [b, n] of Object.entries(R.input_bits || {})) bitOf[n.replace(/\?$/, "")] = Number(b);
-  $("fname").textContent = (name || R.file) + "  —  " + (R.stage || "") +
-    // JSON saved before articles were exported: say so instead of silently showing none
-    (!("articles" in R) ? "  (older JSON: no projectiles; open the .rpl to see them)" : "");
+  $("fname").textContent = (name || R.file) + "  —  " + (R.stage || "");
   $("drop").classList.add("hidden");
   $("save").disabled = false;
   $("scrub").max = R.frame_count - 1;
@@ -398,7 +408,7 @@ function buildTicks() {
       const a = c.stocks[f - 1], b = c.stocks[f];
       if (a == null || b == null || b >= a) continue;
       lost += a - b;
-      ev.push({ f, label: c.player + " lost stock " + lost + " (frame " + f + ")", col });
+      ev.push({ f, label: nameOf(c) + " lost stock " + lost + " (frame " + f + ")", col });
     }
   });
   for (const e of ev) {
@@ -564,7 +574,7 @@ function draw() {
       const host = { x, cy: y + ((c.ecb_bottom[frame] ?? 0) + (c.ecb_top[frame] ?? 180)) / 2,
         vx: c.vx ? c.vx[frame] : null, vy: c.vy ? c.vy[frame] : null };
       for (const hb of activeHitboxes(c, frame, pose))
-        drawHitbox(hb, x + face * hb.x, y + hb.y, face, host, T, d, hitLabels);
+        drawHitbox(hb, x + face * hb.x, y + hb.y, face, host, T, d, hitLabels, hitboxSweepFrom(c, frame, hb.def, hb.name));
     }
     // labels
     ctx.textAlign = "center"; ctx.fillStyle = "#e6e9ee";
@@ -574,7 +584,7 @@ function draw() {
       ctx.font = 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#8c95a3";
       ctx.fillText("clone", T.X(x), T.Y(topY) - 6 * d);
     } else
-      ctx.fillText(c.player + "  " + (c.damage[frame] ?? 0) + "%", T.X(x),
+      ctx.fillText(nameOf(c) + "  " + (c.damage[frame] ?? 0) + "%", T.X(x),
         T.Y(topY) - (8 + 16 * (c.slot % 4)) * d);
     if (showAnim) {
       const a = c.anim[frame];
@@ -655,11 +665,15 @@ function computeHits() {
       // which option was used: full one way, full the other, none, or in between
       let used = Math.abs(delta) < 1 ? "none" : null;
       for (const o of opts) if (Math.abs(delta - o.sign * M) < 1) used = o.name;
-      const usedText = !canDI ? "can't DI (grounded hit)" : used === "none" ? "no DI" :
+      // a change beyond the DI maximum isn't DI: the game changed the angle (e.g. a spike
+      // on a grounded target bouncing up)
+      const notDI = canDI && Math.abs(delta) > M + 1.5;
+      const usedText = notDI ? "launch angle changed by the game (" + (delta > 0 ? "+" : "") + delta.toFixed(0) + "°), not DI" :
+        !canDI ? "can't DI (grounded hit)" : used === "none" ? "no DI" :
         used ? "full DI " + used : "partial DI " + (delta > 0 ? "+" : "") + delta.toFixed(0) + "° " + kind;
       c.hits.push({ h: f, e, end, pre, post, a0, a1, delta, kind, canDI, M, opts, used,
         stick: smag > 0.1 ? (Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360 : null, smag, by: c.hit_by ? c.hit_by[f] : null,
-        dmg: d1 - d0, label: usedText + (canDI ? " (max ±" + M.toFixed(0) + "°)" : "") +
+        dmg: d1 - d0, label: usedText + (canDI && !notDI ? " (max ±" + M.toFixed(0) + "°)" : "") +
           (smag > 0.1 ? " · stick " + ((Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360).toFixed(0) + "°" : " · no stick") });
     }
     // a later hit cuts an earlier display window short
@@ -759,7 +773,9 @@ function animFrame(c, f) {
   const A = pack.anims[name];
   if (!A) return null;
   const pos = c.anim_pos[f] ?? 0;
-  const fi = Math.max(0, Math.min(A.n - 1, Math.round(pos * 60)));
+  // AnimationPos is seconds; almost every animation is 60 fps, a few are not
+  // (Loxodont's USpecial_Air is 120): the pack gives the rate when it differs
+  const fi = Math.max(0, Math.min(A.n - 1, Math.round(pos * (A.rate || 60))));
   return { A, fi, att: pack.attacks[name] || null };
 }
 // hurtbox capsules (HB_* physics asset) coloured by ERivalsHurtboxState:
@@ -823,9 +839,56 @@ function activeHitboxes(c, f, pose) {
     // Offset is in the attack's UE space: X forward, Z up (first pass)
     out.push({ x: p[0] + hb.offset[0], y: p[1] + hb.offset[2], r: hb.radius,
       dmg: props.damage, angle: props.angle, mode: props.mode || null, response: hb.response,
-      rev: !!props.rev, revSpeed: !!props.revSpeed, name: h.name });
+      rev: !!props.rev, revSpeed: !!props.revSpeed, name: h.name, def: hb });
   }
   return out;
+}
+// Swept hitboxes: every active hitbox is a capsule from where it was on the previous
+// frame to where it is now (a circle when it hasn't moved). InitialInterpolationMode only
+// decides its first active frame: None = a circle, Auto = from the previous frame's
+// position, Manual = from the initial point (InitialInterpolationBone + Offset);
+// ManualPermanent = always from the initial point (following the bone each frame when
+// icur, else where it was on the first active frame). In hitpause nothing advances, so
+// the shape from the last advancing frame is kept. Matched against Loxodont's up special:
+// the rising hitboxes (None) start as circles and stretch into capsules as the axe moves,
+// frame 344 (first down-swing frame, Manual) is a long capsule from 200 above.
+function hitboxWorldPos(c, g, hb) {
+  const pose = g >= 0 ? animFrame(c, g) : null;
+  if (!pose || c.x[g] == null) return null;
+  const bp = pose.A.bones[hb.bone];
+  if (!bp) return null;
+  const face = c.facing[g] || 1, p = bp[pose.fi];
+  return [c.x[g] + face * (p[0] + hb.offset[0]), c.y[g] + p[1] + hb.offset[2]];
+}
+function hitboxStartPos(c, g, hb) {
+  const face = c.facing[g] || 1;
+  let bx = 0, by = 0;                                  // Root / none: the character's origin
+  if (hb.ibone && hb.ibone !== "Root") {
+    const pose = animFrame(c, g), bp = pose && pose.A.bones[hb.ibone];
+    if (!bp) return null;
+    bx = bp[pose.fi][0]; by = bp[pose.fi][1];
+  }
+  return [c.x[g] + face * (bx + hb.ioff[0]), c.y[g] + by + hb.ioff[1]];
+}
+function hitboxActiveAt(c, g, name) {
+  const pose = g >= 0 ? animFrame(c, g) : null;
+  if (!pose || !pose.att || c.window[g] == null) return false;
+  const w = pose.att.windows[c.window[g]];
+  return !!(w && w.hits.some((h) => h.name === name && hitWindowActive(h, c.window_timer[g])));
+}
+function hitboxSweepFrom(c, f, hb, name) {
+  const frozen = (g) => g > 0 && c.anim[g] === c.anim[g - 1] && c.anim_pos[g] === c.anim_pos[g - 1] &&
+    c.window[g] === c.window[g - 1] && c.window_timer[g] === c.window_timer[g - 1];
+  let k = f;
+  while (frozen(k) && f - k < 90) k--;               // hitpause: use the last advancing frame
+  let first = k;                                       // first active frame of this hitbox
+  while (first > 0 && f - first < 240 && hitboxActiveAt(c, first - 1, name)) first--;
+  if (hb.interp === "permanent") return hitboxStartPos(c, hb.icur ? k : first, hb);
+  if (k === first) {                                   // first active frame: by mode
+    if (hb.interp === "manual") return hitboxStartPos(c, k, hb);
+    if (hb.interp !== "auto") return null;             // None: a plain circle
+  }
+  return hitboxWorldPos(c, k - 1, hb);                 // swept from the previous frame
 }
 // Articles (projectiles / spawned objects, from the replay's article entities) with
 // data from articles.js (ART_* assets): a body circle in the owner's colour, simple
@@ -850,9 +913,19 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
         const hb = A.hitboxes[h.name];
         if (!hb || hb.animated) continue;
         const pr = A.props[hb.props] || {};
+        // swept like character hitboxes: from last frame's position, except on the first
+        // active frame (None: circle, Auto: last frame's, Manual(Permanent): start point)
+        const at = (j) => a.x[j] == null ? null : [a.x[j] + (a.facing[j] || 1) * hb.offset[0], a.y[j] + hb.offset[1]];
+        const startPt = (j) => [a.x[j] + (a.facing[j] || 1) * hb.ioff[0], a.y[j] + hb.ioff[1]];
+        const wasActive = i > 0 && (() => { const pw = A.windows[a.window[i - 1]];
+          return !!(pw && pw.hits.some((q) => q.name === h.name && hitWindowActive(q, a.window_timer[i - 1]))); })();
+        let from = null;
+        if (hb.interp === "permanent") from = startPt(i);
+        else if (wasActive || hb.interp === "auto") from = i > 0 ? at(i - 1) : null;
+        else if (hb.interp === "manual") from = startPt(i);
         drawHitbox({ r: hb.radius, dmg: pr.damage, angle: pr.angle, mode: pr.mode || null, response: hb.response,
           rev: !!pr.rev, revSpeed: !!pr.revSpeed },
-          x + face * hb.offset[0], y + hb.offset[1], face, { x, cy: y, vx: a.vx[i], vy: a.vy[i] }, T, d, hitLabels);
+          x + face * hb.offset[0], y + hb.offset[1], face, { x, cy: y, vx: a.vx[i], vy: a.vy[i] }, T, d, hitLabels, from);
       }
     }
     const vx = a.vx[i] ?? 0, vy = a.vy[i] ?? 0, tether = !!(A && A.tether), fast = !tether && Math.hypot(vx, vy) > 6;
@@ -930,9 +1003,16 @@ const HIT_STYLE = {
   DetectAll: { fill: "rgba(255,211,79,0.08)", line: "rgba(255,211,79,0.9)", dash: true, word: "detect" },
   KillProjectiles: { fill: "rgba(79,220,255,0.10)", line: "rgba(79,220,255,0.9)", dash: true, word: "kills projectiles" },
 };
-function drawHitbox(hb, hx, hy, face, host, T, d, hitLabels) {
+function drawHitbox(hb, hx, hy, face, host, T, d, hitLabels, from) {
   const rad = Math.max(2, hb.r * T.s), st = HIT_STYLE[hb.response] || HIT_STYLE.Hit;
-  ctx.beginPath(); ctx.arc(T.X(hx), T.Y(hy), rad, 0, Math.PI * 2);
+  ctx.beginPath();
+  const ax = from ? T.X(from[0]) : 0, ay = from ? T.Y(from[1]) : 0, bx = T.X(hx), by = T.Y(hy);
+  if (from && Math.hypot(bx - ax, by - ay) > 1) {     // swept: capsule from the start point
+    const th = Math.atan2(by - ay, bx - ax);
+    ctx.arc(ax, ay, rad, th + Math.PI / 2, th + 3 * Math.PI / 2);
+    ctx.arc(bx, by, rad, th - Math.PI / 2, th + Math.PI / 2);
+    ctx.closePath();
+  } else ctx.arc(bx, by, rad, 0, Math.PI * 2);
   ctx.fillStyle = st.fill; ctx.fill();
   if (st.dash) ctx.setLineDash([6 * d, 4 * d]);
   ctx.lineWidth = 2 * d; ctx.strokeStyle = st.line; ctx.stroke(); ctx.setLineDash([]);
@@ -998,7 +1078,7 @@ function buildHud() {
     card.style.borderColor = col;
     card.innerHTML =
       '<div class="pinfo"><div class="pname"><button class="swatch" title="Change this player\'s colour" style="background:' + col + '"></button>' +
-      '<span style="color:' + col + '">' + esc(c.player) + '</span></div>' +
+      '<span style="color:' + col + '">' + esc(nameOf(c)) + '</span></div>' +
       '<div class="pchar">' + esc(c.character) + " · slot " + (c.slot + 1) + '</div>' +
       '<div class="pdmg">0%</div><div class="stocks"></div></div>' +
       '<div class="pmid"><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div></div>' +
@@ -1095,9 +1175,13 @@ $("back").onclick = () => { togglePlay(false); setFrame(frame - 1); };
 $("fwd").onclick = () => { togglePlay(false); setFrame(frame + 1); };
 $("scrub").oninput = (e) => { setFrame(Number(e.target.value)); };
 // overlay toggles (remembered per browser when storage is available)
-for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showAnim"]) {
+for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showAnim", "showOnline"]) {
   try { const v = localStorage.getItem("rr." + id); if (v !== null) $(id).checked = v === "1"; } catch (_) {}
-  $(id).onchange = () => { try { localStorage.setItem("rr." + id, $(id).checked ? "1" : "0"); } catch (_) {} draw(); };
+  $(id).onchange = () => {
+    try { localStorage.setItem("rr." + id, $(id).checked ? "1" : "0"); } catch (_) {}
+    if (id === "showOnline" && R) { buildHud(); buildTicks(); updateHud(); }   // names on cards and ticks
+    draw();
+  };
 }
 // Esc pressed 5 times in a row (each within 1.5 s of the last) opens the "about" dialog.
 // While it is open, Esc just closes it (native <dialog> behaviour).
