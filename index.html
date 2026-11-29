@@ -243,10 +243,13 @@
   <label class="hint toggle"><input type="checkbox" id="showDI" checked> DI</label>
   <label class="hint toggle"><input type="checkbox" id="showAnim" checked> anim names</label>
   <label class="hint toggle" title="Show online names instead of in-game tags (online matches only)"><input type="checkbox" id="showOnline"> online names</label>
+  <label class="hint toggle" title="The stage's blast zones"><input type="checkbox" id="showBlast" checked> blast zones</label>
 </div>
 <script src="rivals-replay.js"></script>
 <script src="builds/index.js"></script>
 <script src="version.js"></script>
+<script src="stages.js"></script>
+<script src="chardata.js"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -368,6 +371,14 @@ function load(doc, name) {
   if (R.articles && R.articles.length) RR.loadArticles().then(() => draw());
 }
 
+// ---------------------------------------------------------------- stage
+// the replay's stage skin (e.g. "StageSkin_Hodojo") -> stage data from stages.js
+function stageOf() {
+  if (!R || !RR.stages || !R.stage) return null;
+  const k = String(R.stage).replace(/^.*StageSkin_/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const name = RR.stages.skins[k];
+  return name ? RR.stages.stages[name] : null;
+}
 // ---------------------------------------------------------------- playbar events
 function fmtClock(cs) {
   return cs == null ? "-:--.--" : Math.floor(cs / 6000) + ":" + String(Math.floor((cs % 6000) / 100)).padStart(2, "0") +
@@ -441,7 +452,15 @@ function computeCamera() {
   // follow camera: hard limits around the stage, a minimum view size, both
   // characters framed with body padding, smoothed forward + backward so
   // scrubbing gives the same view as playback
-  const hard = { minX: sMin - w * 0.55, maxX: sMax + w * 0.55, minY: -w * 0.45, maxY: top + w * 0.7 };
+  let hard = { minX: sMin - w * 0.55, maxX: sMax + w * 0.55, minY: -w * 0.45, maxY: top + w * 0.7 };
+  // with the stage's blast zones known, they are the real playable area: the full view
+  // shows all of it, and the follow camera never goes past it
+  const st = stageOf();
+  if (st) {
+    const m = 60;
+    hard = { minX: -st.side - m, maxX: st.side + m, minY: st.bottom - m, maxY: st.top + m };
+    camFull = { minX: hard.minX, maxX: hard.maxX, minY: hard.minY, maxY: hard.maxY };
+  }
   const minW = Math.max(900, w * 0.95), minH = minW * 0.5;
   const n = R.frame_count, raw = [];
   for (let f = 0; f < n; f++) {
@@ -516,6 +535,19 @@ function draw() {
     } else {
       ctx.lineWidth = 3 * d; ctx.strokeStyle = css.getPropertyValue("--plat"); ctx.stroke();
     }
+  }
+  // blast zones (stages.js, from the stage blueprints): dashed lines, labelled
+  const stage = stageOf();
+  if (stage && $("showBlast").checked) {
+    ctx.save(); ctx.setLineDash([10 * d, 8 * d]); ctx.lineWidth = 1.5 * d; ctx.strokeStyle = "rgba(255,90,90,0.55)";
+    ctx.font = 10 * d + "px system-ui, sans-serif"; ctx.fillStyle = "rgba(255,120,120,0.8)";
+    const lines = [["x", -stage.side], ["x", stage.side], ["y", stage.top], ["y", stage.bottom]];
+    for (const [ax, v] of lines) {
+      ctx.beginPath();
+      if (ax === "x") { ctx.moveTo(T.X(v), 0); ctx.lineTo(T.X(v), H); ctx.stroke(); ctx.textAlign = v < 0 ? "left" : "right"; ctx.fillText("blast zone", T.X(v) + (v < 0 ? 4 : -4) * d, 14 * d); }
+      else { ctx.moveTo(0, T.Y(v)); ctx.lineTo(W, T.Y(v)); ctx.stroke(); ctx.textAlign = "center"; ctx.fillText("blast zone", W / 2, T.Y(v) + (v > 0 ? 12 : -4) * d); }
+    }
+    ctx.restore();
   }
   // characters: silhouette (from chars/<name>.js), ECB diamond, hitboxes
   const showSil = $("showSil").checked, showEcb = $("showEcb").checked, showHurt = $("showHurt").checked,
@@ -1081,7 +1113,7 @@ function buildHud() {
       '<span style="color:' + col + '">' + esc(nameOf(c)) + '</span></div>' +
       '<div class="pchar">' + esc(c.character) + " · slot " + (c.slot + 1) + '</div>' +
       '<div class="pdmg">0%</div><div class="stocks"></div></div>' +
-      '<div class="pmid"><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div></div>' +
+      '<div class="pmid"><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div><div class="anim res"></div></div>' +
       '<div class="btns">' + BUTTONS.map(([l, , parts, ov]) => parts
         ? '<span class="split" title="' + esc(l) + '">' + parts.map(([pl, , pt]) => '<i title="' + esc(pt) + '">' + pl + "</i>").join("") +
           (ov ? '<b class="ov">' + ov + "</b>" : "") + "</span>"
@@ -1089,7 +1121,7 @@ function buildHud() {
     $("hud").appendChild(card);
     card.querySelector(".swatch").onclick = (e) => { e.stopPropagation(); openColorPicker(c, e.currentTarget); };
     hudEls.push({ c, col, dmg: card.querySelector(".pdmg"), stocks: card.querySelector(".stocks"),
-      cv: card.querySelector("canvas"), anim: card.querySelector(".anim"), lastdi: card.querySelector(".lastdi"),
+      cv: card.querySelector("canvas"), anim: card.querySelector(".anim"), lastdi: card.querySelector(".lastdi"), res: card.querySelector(".res"),
       lights: lightList(card) });
   });
 }
@@ -1101,6 +1133,23 @@ function lightList(card) {
     else out.push({ el: cells[i], names });
   });
   return out;
+}
+// resources: double jumps and air dodge left this airtime, moves already used this
+// airtime (e.g. a burned recovery special) and move cooldowns; all from the replay
+// (MovementData, HitData.AttackCountsPerAirtime, AttackCooldowns), max double jumps
+// from the character data (chardata.js)
+function resourcesText(c, f) {
+  if (!c.djumps || c.djumps[f] == null) return "";
+  const names = R.attack_names || {}, nm = (a) => names[a] || "move " + a;
+  const cooldown = (c.cooldowns && c.cooldowns[f] || []).map(([a, n]) => nm(a) + " " + n + "f").join(", ");
+  if (c.grounded && c.grounded[f]) return "grounded · jumps and air dodge refreshed" + (cooldown ? " · cooldown: " + cooldown : "");
+  const max = ((RR.charData || {})[c.pack || c.character] || {}).maxDoubleJumps ?? 1;
+  const parts = ["jumps " + Math.max(0, max - c.djumps[f]) + "/" + max,
+    "air dodge " + (c.airdodge && c.airdodge[f] ? "✓" : "✗")];
+  const used = (c.air_counts && c.air_counts[f] || []).map(([a, n]) => nm(a) + (n > 1 ? "×" + n : "")).join(", ");
+  if (used) parts.push("used: " + used);
+  if (cooldown) parts.push("cooldown: " + cooldown);
+  return parts.join(" · ");
 }
 function updateHud() {
   for (const h of hudEls) {
@@ -1114,6 +1163,7 @@ function updateHud() {
     h.anim.textContent = a == null ? stName : shortAnim(R.animations[a]) + "  ·  " + stName;
     const last = (c.hits || []).filter((ev) => ev.e <= f).pop();
     h.lastdi.textContent = last ? "last DI (frame " + last.e + "): " + last.label : "";
+    h.res.textContent = resourcesText(c, f);
     // "press" outline: the replay's InputsPressed, or the first frame an input is held
     // (InputsPressed misses many of them, e.g. shield bindings, full hop, walk, taunts)
     const held = c.inputs[f] || 0, pressed = (c.pressed[f] || 0) | (held & ~(f > 0 ? c.inputs[f - 1] || 0 : 0));
@@ -1175,7 +1225,7 @@ $("back").onclick = () => { togglePlay(false); setFrame(frame - 1); };
 $("fwd").onclick = () => { togglePlay(false); setFrame(frame + 1); };
 $("scrub").oninput = (e) => { setFrame(Number(e.target.value)); };
 // overlay toggles (remembered per browser when storage is available)
-for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showAnim", "showOnline"]) {
+for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showAnim", "showOnline", "showBlast"]) {
   try { const v = localStorage.getItem("rr." + id); if (v !== null) $(id).checked = v === "1"; } catch (_) {}
   $(id).onchange = () => {
     try { localStorage.setItem("rr." + id, $(id).checked ? "1" : "0"); } catch (_) {}

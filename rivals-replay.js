@@ -71,6 +71,12 @@
     return Object.assign(meta, { anims });
   }
   RR.decodePack = decodePack;
+  // stage data (tools/silhouette/build_stages.js): blast zones per stage, skin -> stage
+  RR.stages = null;
+  RR.registerStages = (s) => { RR.stages = s; };
+  // per-character data (tools/silhouette/build_chardata.js): max double jumps
+  RR.charData = null;
+  RR.registerCharData = (d) => { RR.charData = d; };
   // Data files (character packs, article data, build files) load after the page, so a
   // hard reload doesn't refresh them and browsers may reuse stale cached copies. On the
   // published site version.js carries the deploy number (?v=<number>: a new deploy is
@@ -800,6 +806,12 @@
   // ERivalsCharacterState (enum table read from the exe in IDA; index = value)
   const CHARACTER_STATES = ["None", "AirDodge", "Attack", "CeilingBounce", "CrouchStart", "Crouch", "CrouchStand", "Dash", "DashStop", "Dead", "DoubleJump", "DoubleJumpBackward", "Fall", "FallStart", "Fidget1", "Fidget2", "FlinchLight", "FlinchHeavy", "FullHop", "FullHopBackward", "GetupNeutral", "GetupRollForward", "GetupRollBackward", "Grabbed", "GrabbedEscape", "GrabbedEscapeJump", "GrabbedHurt", "HitstunBounce", "HitstunBounceLight", "HitstunLand", "HitstunLandLight", "HitstunLight", "HitstunMedium", "HitstunHeavy", "HitstunUp", "HitstunDown", "Idle", "ItemPickup", "ItemThrowForward", "ItemThrowForwardHard", "ItemThrowUp", "ItemThrowUpHard", "ItemThrowDown", "ItemThrowDownHard", "ItemThrowDash", "ItemToss", "JumpSquat", "KnockdownStart", "Knockdown", "KnockdownHurt", "Land", "LandingLag", "LedgeSlip", "LedgeGrab", "LedgeHang", "LedgeJump", "LedgeJumpStart", "LedgeRoll", "LedgeStand", "Parry", "ParryFall", "ParryStun", "PlatDrop", "Respawn", "RollForward", "RollBackward", "Run", "RunStop", "RunTurn", "Shield", "ShieldBreak", "ShieldBreakStun", "ShieldRelease", "ShieldStart", "ShieldStun", "ShortHop", "ShortHopBackward", "SpotDodge", "TechCeiling", "TechGround", "TechRollForward", "TechRollBackward", "TechWall", "Teeter", "TeeterStart", "Thrown", "Tumble", "Walk", "WalkStop", "WalkTurn", "WallBounce", "WallJump", "WallJumpSquat", "WaveLand", "CubedSpinHorizontal", "CubedSpinVertical", "Custom1", "CustomStatus1", "CustomStatus2"];
   RR.CHARACTER_STATES = CHARACTER_STATES;
+  // [{Attack, <value>}] -> [[attack, value], ...] (non-zero only), or null if empty
+  const pairs = (items, key) => {
+    if (!Array.isArray(items)) return null;
+    const out = items.filter((it) => it && typeof it === "object" && it[key]).map((it) => [it.Attack, it[key]]);
+    return out.length ? out : null;
+  };
   const enumDict = (names) => Object.fromEntries(names.map((n, i) => [String(i), n]).filter(([, n]) => n != null));
 
   function isPlainObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -948,6 +960,12 @@
         c.kb_velocity = plain(v.KnockbackVelocity); c.hitpause_joy_angle = plain(v.HitpauseJoystickAngle);
         c.hit_by = plain(get(v, ["HitData", "LastHitboxData", "LastHitboxPlayerIndex"]));
         c.dup_attack = plain(get(v, ["HitData", "DuplicateAttackCount"]));
+        // resources (as timeline.py): double jumps used, air dodge available, moves used
+        // this airtime and move cooldowns
+        c.djumps = plain(get(v, ["MovementData", "DoubleJumpsPerformed"]));
+        c.airdodge = plain(get(v, ["MovementData", "bHasAirDodge"]));
+        c.air_counts = plain(get(v, ["HitData", "AttackCountsPerAirtime"]));
+        c.cooldowns = plain(v.AttackCooldowns);
         c.hurt_info = (plain(v.HurtboxInfo) || []).filter(isPlainObj).map((h) => [h.HurtboxBoneName, h.HurtboxState]);
         const ih = plain(v.InputHistory) || {};
         c.inputs_down = ih.InputsDown;
@@ -1015,6 +1033,8 @@
         const kb = Array.isArray(c.kb_velocity) && c.kb_velocity.length === 2 ? c.kb_velocity : [null, null];
         put("kbx", rnd(kb[0], 3)); put("kby", rnd(kb[1], 3));
         put("hp_angle", num(c.hitpause_joy_angle)); put("hit_by", num(c.hit_by)); put("dup_attack", num(c.dup_attack));
+        put("djumps", num(c.djumps)); put("airdodge", num(c.airdodge));
+        put("air_counts", pairs(c.air_counts, "AttackCount")); put("cooldowns", pairs(c.cooldowns, "CooldownFramesRemaining"));
         const hi = c.hurt_info || [], cur = chars.get(c.entity);
         if (!cur.hurt_names) cur.hurt_names = hi.map((h) => h[0]);
         put("hurt_states", JSON.stringify(hi.map((h) => h[0])) === JSON.stringify(cur.hurt_names) ? hi.map((h) => h[1]) : null);
@@ -1063,6 +1083,7 @@
       // state names come with the build (read from that exe); 1.7.5 tables as fallback
       hurtbox_states: enumDict(enums.ERivalsHurtboxState || HURTBOX_STATES),
       character_states: enumDict(enums.ERivalsCharacterState || CHARACTER_STATES),
+      attack_names: enumDict(enums.ERivalsCharacterAttack || []),
       format: "rivals2-replay-compact/2", file: fileName, stage: splitAsset(h.stage_skin), frame_count: n,
       tick_rate: prof.tick_rate, input_bits: bits, clock_start_gameplay_frame: CLOCK_START_FRAME,
       gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats, articles: outArts,
