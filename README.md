@@ -7,6 +7,7 @@ At the moment it only works on the following versions of the game (I believe I'l
 
 ## Current features:
 
+* Follow vs static camera
 * Hitboxes
 * Model sillouettes
 * Hurtboxes
@@ -14,10 +15,16 @@ At the moment it only works on the following versions of the game (I believe I'l
 * Animation names
 * ECB location
 * Change slot colors
+* Blast zonesI
+* Offstage resource usage
+* Render articles (most of them) 
+* Probably other stuff I forgot at this point
 
 ## TODO
 
-* Render articles (projectiles) 
+* Kill spark recognition
+* Purple screen (do something funny)
+* Better handling of game updates (any update probably breaks the decoding algo)
 
 ## Controls
 
