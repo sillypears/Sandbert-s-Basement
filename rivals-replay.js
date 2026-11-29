@@ -812,6 +812,7 @@
     const out = items.filter((it) => it && typeof it === "object" && it[key]).map((it) => [it.Attack, it[key]]);
     return out.length ? out : null;
   };
+  const KILL_EFFECTS = { "Strong Hit Effect": "spark", "Critical Hit Effect": "critical" };
   const enumDict = (names) => Object.fromEntries(names.map((n, i) => [String(i), n]).filter(([, n]) => n != null));
 
   function isPlainObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -925,7 +926,7 @@
   };
 
   function extractFrame(turn, slot, states, prof) {
-    const chars = [], players = {}, plats = [], arts = []; let game = {};
+    const chars = [], players = {}, plats = [], arts = [], kfx = []; let game = {};
     for (const idx of [...states.keys()].sort((a, b) => a - b)) {
       const { tid, vals: v } = states.get(idx);
       const name = prof.entity_names[tid];
@@ -935,6 +936,11 @@
         game = { gameplay_frame: plain(gs.GameplayFrame), time_setting_min: plain(v.TimeSettingInMinutes) };
       } else if (name === "rivalsplayerentity") {
         players[e.u16] = { name: plain(v.DisplayName), tag: plain(v.PlayerTagName), stocks: plain(v.StocksRemaining) };
+      } else if (name === "rivalsvfxentity") {
+        // kill effects (as timeline.py): spark = "Strong Hit Effect", critical screen =
+        // "Critical Hit Effect"
+        const fx = plain(v.VfxName);
+        if (KILL_EFFECTS[fx]) kfx.push({ entity: idx, name: fx, host: plain(v.HostEntityIndex) });
       } else if ("ArticleData" in v) {
         // articles (projectiles, spawned objects): ArticleData names the ART_* asset
         const pos = plain(e.u16 >= 0 ? v._SimulatedOrSpectatedPosition : v._NeitherSimulatedNorSpectatedPosition);
@@ -991,7 +997,7 @@
       out.clock_remaining_s = rnd(Math.max(0, tm * 60 - elapsed), 3);
     }
     for (const c of chars) { const p = players[c.slot]; if (p) { c.player = p.name; c.tag = p.tag; c.stocks = p.stocks; } }
-    out.characters = chars; out.platforms = plats; out.articles = arts;
+    out.characters = chars; out.platforms = plats; out.articles = arts; out.kill_fx = kfx;
     return out;
   }
 
@@ -1003,9 +1009,16 @@
     const chars = new Map(), plats = new Map(), gframe = [], clock = [];
     // articles: one record per lifetime (entity ids are reused), arrays from `start`
     const outArts = [], liveArts = new Map();
+    const killEffects = []; let prevFx = new Set();
     frames.forEach((f, i) => {
       gframe.push(f.gameplay_frame ?? null);
       clock.push(f.clock_remaining_s == null ? null : Math.round(f.clock_remaining_s * 100));
+      const curFx = new Set();
+      for (const e of f.kill_fx || []) {
+        const key = e.entity + "|" + e.name; curFx.add(key);
+        if (!prevFx.has(key)) killEffects.push({ frame: i, kind: KILL_EFFECTS[e.name], target: e.host });
+      }
+      prevFx = curFx;
       for (const a of f.articles || []) {
         let cur = liveArts.get(a.entity);
         if (!cur || cur.art !== a.art || cur.start + cur.x.length !== i) {
@@ -1086,7 +1099,7 @@
       attack_names: enumDict(enums.ERivalsCharacterAttack || []),
       format: "rivals2-replay-compact/2", file: fileName, stage: splitAsset(h.stage_skin), frame_count: n,
       tick_rate: prof.tick_rate, input_bits: bits, clock_start_gameplay_frame: CLOCK_START_FRAME,
-      gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats, articles: outArts,
+      gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats, articles: outArts, kill_effects: killEffects,
       decode: { stop, errors: [], decoder: "js" },
     };
   }

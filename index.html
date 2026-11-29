@@ -422,6 +422,17 @@ function buildTicks() {
       ev.push({ f, label: nameOf(c) + " lost stock " + lost + " (frame " + f + ")", col });
     }
   });
+  // sparks (gold): strong hits that could still be survived. Critical hits aren't
+  // marked here, since they nearly always end in the stock-lost tick anyway
+  const kfx = R.kill_effects || [];
+  for (const k of kfx) {
+    if (k.kind !== "spark") continue;
+    // a spark that turns into a critical hit on the same player a few frames later (a
+    // multi-hit move) shows only the purple screen in the game: no spark tick for it
+    if (kfx.some((q) => q.kind === "critical" && q.target === k.target && q.frame >= k.frame && q.frame - k.frame <= 30)) continue;
+    const v = R.characters.find((c) => c.entity === k.target);
+    if (v) ev.push({ f: k.frame, label: "Spark on " + nameOf(v) + " (frame " + k.frame + ", survivable)", col: "#ffd34f" });
+  }
   for (const e of ev) {
     const t = document.createElement("div");
     t.className = "tick"; t.style.background = e.col;
@@ -703,9 +714,20 @@ function computeHits() {
       const usedText = notDI ? "launch angle changed by the game (" + (delta > 0 ? "+" : "") + delta.toFixed(0) + "°), not DI" :
         !canDI ? "can't DI (grounded hit)" : used === "none" ? "no DI" :
         used ? "full DI " + used : "partial DI " + (delta > 0 ? "+" : "") + delta.toFixed(0) + "° " + kind;
-      c.hits.push({ h: f, e, end, pre, post, a0, a1, delta, kind, canDI, M, opts, used,
+      // kill effects on this victim during the hit: the game's spark (a strong hit you
+      // can still survive) or purple critical screen (can't survive)
+      // (the effect can appear a few frames before the damage shows up, e.g. in hitpause)
+      const kfx = (R.kill_effects || []).filter((k) => k.target === c.entity && k.frame >= f - 8 && k.frame <= e + 2);
+      const kill = kfx.some((k) => k.kind === "critical") ? "critical" : kfx.length ? "spark" : null;
+      // a critical hit can't be DI'd out of, but a hit into the ground can be teched (seen
+      // in a replay: critical hit on stage -> TechRollForward, no stock lost)
+      const names = R.character_states || {};
+      let teched = false;
+      for (let k = f; k < Math.min(n, f + 40) && !teched; k++) teched = /^Tech/.test(names[c.state[k]] || "");
+      c.hits.push({ h: f, e, end, pre, post, a0, a1, delta, kind, canDI, M, opts, used, kill,
         stick: smag > 0.1 ? (Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360 : null, smag, by: c.hit_by ? c.hit_by[f] : null,
-        dmg: d1 - d0, label: usedText + (canDI && !notDI ? " (max ±" + M.toFixed(0) + "°)" : "") +
+        dmg: d1 - d0, label: (kill === "critical" ? (teched ? "CRITICAL HIT, survived by teching · " : "CRITICAL HIT (lethal launch) · ")
+          : kill === "spark" ? "SPARK (survivable) · " : "") + usedText + (canDI && !notDI ? " (max ±" + M.toFixed(0) + "°)" : "") +
           (smag > 0.1 ? " · stick " + ((Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360).toFixed(0) + "°" : " · no stick") });
     }
     // a later hit cuts an earlier display window short
