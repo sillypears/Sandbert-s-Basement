@@ -40,7 +40,7 @@
     const uv = () => { let n = 0, m = 1, b; do { b = buf[pos++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; };
     const sv = () => { const n = uv(); return n % 2 ? -(n + 1) / 2 : n / 2; };
     const anims = {};
-    for (const [name, n, hurtLen, rate] of c.anims) {
+    for (const [name, n, hurtLen, rate, pts] of c.anims) {
       const polys = new Array(n);
       for (let f = 0; f < n; f++) {
         const loops = new Array(uv());
@@ -54,6 +54,11 @@
       }
       const bones = {};
       for (const b of c.bones) {
+        const arr = new Array(n); let px = 0, py = 0;
+        for (let f = 0; f < n; f++) { px += sv(); py += sv(); arr[f] = [px / 10, py / 10]; }
+        bones[b] = arr;
+      }
+      for (const b of pts || []) {                // bone-space hitbox offset points
         const arr = new Array(n); let px = 0, py = 0;
         for (let f = 0; f < n; f++) { px += sv(); py += sv(); arr[f] = [px / 10, py / 10]; }
         bones[b] = arr;

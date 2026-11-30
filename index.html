@@ -831,11 +831,29 @@ function drawDI(c, ci, T, d) {
 // one while AnimationPos has already reset to 0 for the new one; the new name appears a
 // frame later. Without this, a ledge roll ending in Idle drew the roll's first pose
 // (hanging below the ledge) for that frame: about 6% of frames are such changes.
+// More generally: when AnimationPos resets to 0 while the name stays the same, a new
+// animation has started, and its name only shows up when the zero run ends: one frame
+// later for a ledge roll ending, the whole hitpause later for a hit (85 of 122 hits in a
+// replay: the victim's old move, e.g. Maypul's ledge attack, stayed named for 39 frames,
+// drawing its first pose). fixAnims computes the corrected list once per replay.
+function fixAnims(anim, pos) {
+  const n = anim.length, out = anim.slice();
+  for (let f = 1; f < n; f++) {
+    const a = anim[f];
+    if (a == null || pos[f] == null || pos[f - 1] == null) continue;
+    // a reset: same name, time back at (or below) where it was
+    const reset = anim[f - 1] === a && pos[f] <= pos[f - 1] && !(pos[f] > 0 && pos[f - 1] > 0 && pos[f] === pos[f - 1]);
+    if (!reset || pos[f] > 1e-6) continue;
+    let k = f;                                          // end of the run with this name at time 0
+    while (k + 1 < n && k - f < 240 && anim[k + 1] === a && pos[k + 1] === 0) k++;
+    const next = anim[k + 1];
+    if (next != null && next !== a) for (let g = f; g <= k; g++) out[g] = next;
+  }
+  return out;
+}
 function animAt(c, f) {
-  const a = c.anim[f], n = c.anim[f + 1];
-  if (a == null || n == null || n === a || f < 1) return a;
-  const p = c.anim_pos[f], q = c.anim_pos[f - 1];
-  return p != null && q != null && p <= q ? n : a;
+  if (!c.animFix) c.animFix = fixAnims(c.anim, c.anim_pos);
+  return c.animFix[f];
 }
 function animFrame(c, f) {
   const pack = RR.chars && RR.chars[c.pack || c.character];
@@ -905,11 +923,9 @@ function activeHitboxes(c, f, pose) {
     if (!hitWindowActive(h, wt)) continue;
     const hb = pose.att.hitboxes[h.name];
     if (!hb) continue;
-    const bp = pose.A.bones[hb.bone];
-    const p = bp ? bp[pose.fi] : [0, 0];
+    const p = hitboxLocal(pose, hb);
     const props = pose.att.props[hb.props] || {};
-    // Offset is in the attack's UE space: X forward, Z up (first pass)
-    out.push({ x: p[0] + hb.offset[0], y: p[1] + hb.offset[2], r: hb.radius,
+    out.push({ x: p[0], y: p[1], r: hb.radius,
       dmg: props.damage, angle: props.angle, mode: props.mode || null, response: hb.response,
       rev: !!props.rev, revSpeed: !!props.revSpeed, name: h.name, def: hb });
   }
@@ -924,19 +940,29 @@ function activeHitboxes(c, f, pose) {
 // the shape from the last advancing frame is kept. Matched against Loxodont's up special:
 // the rising hitboxes (None) start as circles and stretch into capsules as the axe moves,
 // frame 344 (first down-swing frame, Manual) is a long capsule from 200 above.
+// hitbox centre relative to the character (+x forward, +y up). A bone-space offset is
+// a baked point (hb.pt, rotating with the bone: Maypul's ledge attack whip); otherwise
+// the offset is in the character's space (X forward, Z up) from the bone.
+function hitboxLocal(pose, hb) {
+  const q = hb.pt && pose.A.bones[hb.pt];
+  if (q) return q[pose.fi];
+  const bp = pose.A.bones[hb.bone], p = bp ? bp[pose.fi] : [0, 0];
+  return [p[0] + hb.offset[0], p[1] + hb.offset[2]];
+}
 function hitboxWorldPos(c, g, hb) {
   const pose = g >= 0 ? animFrame(c, g) : null;
   if (!pose || c.x[g] == null) return null;
-  const bp = pose.A.bones[hb.bone];
-  if (!bp) return null;
-  const face = c.facing[g] || 1, p = bp[pose.fi];
-  return [c.x[g] + face * (p[0] + hb.offset[0]), c.y[g] + p[1] + hb.offset[2]];
+  if (!pose.A.bones[hb.bone] && !(hb.pt && pose.A.bones[hb.pt])) return null;
+  const face = c.facing[g] || 1, p = hitboxLocal(pose, hb);
+  return [c.x[g] + face * p[0], c.y[g] + p[1]];
 }
 function hitboxStartPos(c, g, hb) {
   const face = c.facing[g] || 1;
   let bx = 0, by = 0;                                  // Root / none: the character's origin
   if (hb.ibone && hb.ibone !== "Root") {
-    const pose = animFrame(c, g), bp = pose && pose.A.bones[hb.ibone];
+    const pose = animFrame(c, g), q = pose && hb.ipt && pose.A.bones[hb.ipt];
+    if (q) return [c.x[g] + face * q[pose.fi][0], c.y[g] + q[pose.fi][1]];   // bone-space offset point
+    const bp = pose && pose.A.bones[hb.ibone];
     if (!bp) return null;
     bx = bp[pose.fi][0]; by = bp[pose.fi][1];
   }
