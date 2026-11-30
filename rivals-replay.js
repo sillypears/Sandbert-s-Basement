@@ -950,7 +950,10 @@
           owner: plain(v.OwnerRivalEntityIndex),
           position: Array.isArray(pos) && pos.length === 3 ? [rnd(pos[0], 3), rnd(pos[2], 3)] : null,
           facing: plain(v.FacingDirection), window: plain(v.Window), window_timer: plain(v.WindowTimer),
-          hurt_global: plain(v.GlobalHurtboxState), velocity: plain(v.Velocity) });
+          hurt_global: plain(v.GlobalHurtboxState), velocity: plain(v.Velocity),
+          // mesh (as timeline.py): animation, position, rotation, scale
+          anim: plain(v.FrameStartAnimation) || null, anim_pos: plain(v.FrameStartAnimationPosition),
+          mesh_pos: plain(v.FrameStartMeshTranslation), mesh_rot: plain(v.FrameStartMeshRotation), mesh_scale: plain(v.FrameStartMeshScale) });
       } else if (e.u16 >= 0 && "_SimulatedOrSpectatedPosition" in v) {
         const c = { slot: e.u16, character: name, entity: idx };
         // Forsburn's clones are character entities of their own; they name their owner
@@ -1023,13 +1026,19 @@
         let cur = liveArts.get(a.entity);
         if (!cur || cur.art !== a.art || cur.start + cur.x.length !== i) {
           cur = { entity: a.entity, type: a.type, art: a.art, owner: a.owner, start: i, x: [], y: [], facing: [],
-            window: [], window_timer: [], hurt_global: [], vx: [], vy: [] };
+            window: [], window_timer: [], hurt_global: [], vx: [], vy: [], anim: [], anim_pos: [], mx: [], my: [], mrot: [], msx: [] };
           liveArts.set(a.entity, cur); outArts.push(cur);
         }
         const pos = a.position || [null, null], vel = Array.isArray(a.velocity) ? a.velocity : [null, null];
         cur.x.push(rnd(pos[0], 2)); cur.y.push(rnd(pos[1], 2)); cur.facing.push(num(a.facing));
         cur.window.push(num(a.window)); cur.window_timer.push(num(a.window_timer)); cur.hurt_global.push(num(a.hurt_global));
         cur.vx.push(rnd(vel[0], 2)); cur.vy.push(rnd(vel[1], 2));
+        const mp = Array.isArray(a.mesh_pos) ? a.mesh_pos : [null, null, null];
+        const mr = Array.isArray(a.mesh_rot) ? a.mesh_rot : null, ms = Array.isArray(a.mesh_scale) ? a.mesh_scale : null;
+        cur.anim.push(aid(a.anim)); cur.anim_pos.push(rnd(a.anim_pos, 4));
+        cur.mx.push(rnd(mp[0], 1)); cur.my.push(rnd(mp[2], 1));
+        cur.mrot.push(mr && mr.some((x) => Math.abs(x) > 0.05) ? mr.map((x) => rnd(x, 1)) : null);
+        cur.msx.push(ms && ms[0] < 0 ? -1 : 1);
       }
       for (const c of f.characters) {
         if (!chars.has(c.entity)) chars.set(c.entity, { slot: c.slot, character: c.character, entity: c.entity, cols: {} });

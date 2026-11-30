@@ -368,7 +368,13 @@ function load(doc, name) {
   // every match intro is 120 frames: open at the last intro frame
   setFrame(Math.min(INTRO_FRAMES - 1, R.frame_count - 1));
   for (const p of new Set(R.characters.map((c) => c.pack))) RR.loadChar(p).then(() => draw());
-  if (R.articles && R.articles.length) RR.loadArticles().then(() => draw());
+  if (R.articles && R.articles.length) {
+    RR.loadArticles().then(() => draw());
+    // article outlines per owning character (chars/<name>.articles.js; not every
+    // character has one: articles that are only visual effects have no mesh)
+    const owners = new Set(R.articles.map((a) => a.owner));
+    for (const c of R.characters) if (owners.has(c.entity) && !c.ownerChar) RR.loadChar((c.pack || c.character) + ".articles").then(() => draw());
+  }
 }
 
 // ---------------------------------------------------------------- stage
@@ -960,6 +966,58 @@ function hitboxSweepFrom(c, f, hb, name) {
 // hurtbox shapes, and the hitboxes of the article's current window. Positions are the
 // article's root; hitbox/hurtbox offsets are X forward (mirrored by facing), Z up.
 // Hitboxes on animated bones (a few, e.g. Loxodont's lava bursts) are not drawn.
+// An article's outline from its mesh: the frame of the animation it is playing, or for
+// one with no animation the rest pose, rotated in 3D by the replay's mesh rotation and
+// drawn as the hull of its points (Kragg's rock tumbles this way). Placed at the mesh
+// position, mirrored by the mesh's x scale. Returns false if there's no shape.
+function drawArticleShape(a, i, owner, col, T, d) {
+  const pack = RR.chars && RR.chars[(owner.pack || owner.character) + ".articles"];
+  const S = pack && pack.arts[a.art];
+  if (!S || !a.anim) return false;
+  let ai = a.anim[i];                                 // FrameStartAnimation lags a frame on changes
+  if (i > 0 && a.anim[i + 1] != null && a.anim[i + 1] !== ai && a.anim_pos[i] != null && a.anim_pos[i] <= (a.anim_pos[i - 1] ?? Infinity)) ai = a.anim[i + 1];
+  const ox = a.mx[i] ?? a.x[i], oy = a.my[i] ?? a.y[i], sx = a.msx[i] || 1;
+  let loops = null;
+  const A = ai != null ? pack.anims[a.art + "/" + String(R.animations[ai]).split(".").pop()] : null;
+  if (A) loops = A.polys[Math.max(0, Math.min(A.n - 1, Math.round((a.anim_pos[i] || 0) * (A.rate || 60))))];
+  else if (a.mrot[i] && S.points.length > 2) loops = [hull2d(rotatePoints(S.points, a.mrot[i], sx))];
+  else loops = S.rest;
+  if (!loops || !loops.length) return false;
+  ctx.beginPath();
+  for (const lp of loops) {
+    for (let k = 0; k < lp.length; k += 2) {
+      const X = T.X(ox + (A || !a.mrot[i] ? sx : 1) * lp[k]), Y = T.Y(oy + lp[k + 1]);
+      k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y);
+    }
+    ctx.closePath();
+  }
+  ctx.fillStyle = col + "b3"; ctx.fill("evenodd");
+  ctx.lineWidth = 1 * d; ctx.strokeStyle = "#0f1216"; ctx.stroke();
+  return true;
+}
+// UE rotator (pitch, yaw, roll, degrees) applied to points (x forward, y depth, z up),
+// projected to the game plane: [x0, z0, x1, z1, ...]
+function rotatePoints(pts, rot, sx) {
+  const r = Math.PI / 180, [p, y, rl] = rot;
+  const SP = Math.sin(p * r), CP = Math.cos(p * r), SY = Math.sin(y * r), CY = Math.cos(y * r), SR = Math.sin(rl * r), CR = Math.cos(rl * r);
+  const X = [CP * CY, CP * SY, SP], Yv = [SR * SP * CY - CR * SY, SR * SP * SY + CR * CY, -SR * CP], Z = [-(CR * SP * CY + SR * SY), CY * SR - CR * SP * SY, CR * CP];
+  const out = [];
+  for (const [px, py, pz] of pts) {
+    const qx = sx * px;
+    out.push(qx * X[0] + py * Yv[0] + pz * Z[0], qx * X[2] + py * Yv[2] + pz * Z[2]);
+  }
+  return out;
+}
+// convex hull of flat [x, y, ...] points (monotone chain), as a flat loop
+function hull2d(flat) {
+  const P = []; for (let k = 0; k < flat.length; k += 2) P.push([flat[k], flat[k + 1]]);
+  P.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const p of P) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let k = P.length - 1; k >= 0; k--) { const p = P[k]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  return lo.slice(0, -1).concat(up.slice(0, -1)).flat();
+}
 function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
   if (!R.articles || !R.articles.length) return;
   const data = RR.articles || {};
@@ -994,7 +1052,26 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
       }
     }
     const vx = a.vx[i] ?? 0, vy = a.vy[i] ?? 0, tether = !!(A && A.tether), fast = !tether && Math.hypot(vx, vy) > 6;
-    if (tether && a.x[0] != null) {
+    // spawned platform (La Reina's table, Galvan's magnet platform): a platform line at
+    // the article, in the owner's colour
+    if (A && A.platform && A.platform.length > 1) {
+      ctx.beginPath();
+      A.platform.forEach((v, k) => (k ? ctx.lineTo : ctx.moveTo).call(ctx, T.X(x + face * v[0]), T.Y(y + v[1])));
+      if (A.platform.length > 2) ctx.closePath();         // solid blocks (Kragg's pillar, rock)
+      ctx.lineWidth = 4 * d; ctx.lineCap = "round"; ctx.strokeStyle = col; ctx.stroke();
+      ctx.lineWidth = 1.5 * d; ctx.strokeStyle = css.getPropertyValue("--plat"); ctx.stroke(); ctx.lineCap = "butt";
+    }
+    // the article's own outline (its mesh, from chars/<owner>.articles.js) when there is one
+    const shaped = owner && $("showSil").checked && drawArticleShape(a, i, owner, col, T, d);
+    if (shaped) {
+      if (fast) {                                     // keep the motion streak for projectiles
+        const back = Math.min(3, i), px = back && a.x[i - back] != null ? a.x[i - back] : x - vx, py = back && a.y[i - back] != null ? a.y[i - back] : y - vy;
+        const grad = ctx.createLinearGradient(T.X(px), T.Y(py), T.X(x), T.Y(y));
+        grad.addColorStop(0, col + "00"); grad.addColorStop(1, col + "aa");
+        ctx.beginPath(); ctx.moveTo(T.X(px), T.Y(py)); ctx.lineTo(T.X(x), T.Y(y));
+        ctx.strokeStyle = grad; ctx.lineWidth = 4 * d; ctx.lineCap = "round"; ctx.stroke(); ctx.lineCap = "butt";
+      }
+    } else if (tether && a.x[0] != null) {
       // tether (Ranno's tongue, Slade's hooks, Galvan's claw): the article is the tip;
       // draw it attached from its spawn point, carried along with the owner
       let ox = a.x[0], oy = a.y[0];
