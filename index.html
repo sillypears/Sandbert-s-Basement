@@ -630,7 +630,7 @@ function draw() {
       ctx.fillText(nameOf(c) + "  " + (c.damage[frame] ?? 0) + "%", T.X(x),
         T.Y(topY) - (8 + 16 * (c.slot % 4)) * d);
     if (showAnim) {
-      const a = c.anim[frame];
+      const a = animAt(c, frame);
       if (a != null) {
         ctx.font = 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#8c95a3";
         const hg = c.hurt_global ? c.hurt_global[frame] : null;
@@ -819,9 +819,20 @@ function drawDI(c, ci, T, d) {
 
 // animation frame lookup in the character pack: AnimationPos is seconds into
 // the animation (60 fps), verified against attack windows
+// The animation playing on frame f. The replay's FrameStartAnimation is the animation
+// at the start of the frame, so on the frame a new one starts it still names the old
+// one while AnimationPos has already reset to 0 for the new one; the new name appears a
+// frame later. Without this, a ledge roll ending in Idle drew the roll's first pose
+// (hanging below the ledge) for that frame: about 6% of frames are such changes.
+function animAt(c, f) {
+  const a = c.anim[f], n = c.anim[f + 1];
+  if (a == null || n == null || n === a || f < 1) return a;
+  const p = c.anim_pos[f], q = c.anim_pos[f - 1];
+  return p != null && q != null && p <= q ? n : a;
+}
 function animFrame(c, f) {
   const pack = RR.chars && RR.chars[c.pack || c.character];
-  const a = c.anim[f];
+  const a = animAt(c, f);
   if (!pack || a == null) return null;
   const name = String(R.animations[a]).split(".").pop();
   const A = pack.anims[name];
@@ -931,7 +942,7 @@ function hitboxActiveAt(c, g, name) {
   return !!(w && w.hits.some((h) => h.name === name && hitWindowActive(h, c.window_timer[g])));
 }
 function hitboxSweepFrom(c, f, hb, name) {
-  const frozen = (g) => g > 0 && c.anim[g] === c.anim[g - 1] && c.anim_pos[g] === c.anim_pos[g - 1] &&
+  const frozen = (g) => g > 0 && animAt(c, g) === animAt(c, g - 1) && c.anim_pos[g] === c.anim_pos[g - 1] &&
     c.window[g] === c.window[g - 1] && c.window_timer[g] === c.window_timer[g - 1];
   let k = f;
   while (frozen(k) && f - k < 90) k--;               // hitpause: use the last advancing frame
@@ -1179,7 +1190,7 @@ function updateHud() {
     h.dmg.textContent = (c.damage[f] ?? 0) + "%";
     const st = c.stocks[f] ?? 0;
     h.stocks.innerHTML = Array.from({ length: Math.max(st, 0) }, () => '<i style="background:' + h.col + '"></i>').join("");
-    const a = c.anim[f];
+    const a = animAt(c, f);
     const stv = c.state[f];
     const stName = stv == null ? "-" : ((R.character_states || RR.CHARACTER_STATES || {})[stv] || "state " + stv);
     h.anim.textContent = a == null ? stName : shortAnim(R.animations[a]) + "  ·  " + stName;
