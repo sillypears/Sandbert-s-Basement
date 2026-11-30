@@ -1025,13 +1025,14 @@
       for (const a of f.articles || []) {
         let cur = liveArts.get(a.entity);
         if (!cur || cur.art !== a.art || cur.start + cur.x.length !== i) {
-          cur = { entity: a.entity, type: a.type, art: a.art, owner: a.owner, start: i, x: [], y: [], facing: [],
+          cur = { entity: a.entity, type: a.type, art: a.art, owner: a.owner, owners: [], start: i, x: [], y: [], facing: [],
             window: [], window_timer: [], hurt_global: [], vx: [], vy: [], anim: [], anim_pos: [], mx: [], my: [], mrot: [], msx: [] };
           liveArts.set(a.entity, cur); outArts.push(cur);
         }
         const pos = a.position || [null, null], vel = Array.isArray(a.velocity) ? a.velocity : [null, null];
         cur.x.push(rnd(pos[0], 2)); cur.y.push(rnd(pos[1], 2)); cur.facing.push(num(a.facing));
         cur.window.push(num(a.window)); cur.window_timer.push(num(a.window_timer)); cur.hurt_global.push(num(a.hurt_global));
+        cur.owners.push(a.owner ?? null);          // per frame: parried projectiles change hands
         cur.vx.push(rnd(vel[0], 2)); cur.vy.push(rnd(vel[1], 2));
         const mp = Array.isArray(a.mesh_pos) ? a.mesh_pos : [null, null, null];
         const mr = Array.isArray(a.mesh_rot) ? a.mesh_rot : null, ms = Array.isArray(a.mesh_scale) ? a.mesh_scale : null;

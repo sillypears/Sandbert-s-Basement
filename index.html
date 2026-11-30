@@ -372,7 +372,7 @@ function load(doc, name) {
     RR.loadArticles().then(() => draw());
     // article outlines per owning character (chars/<name>.articles.js; not every
     // character has one: articles that are only visual effects have no mesh)
-    const owners = new Set(R.articles.map((a) => a.owner));
+    const owners = new Set(R.articles.flatMap((a) => a.owners || [a.owner]));
     for (const c of R.characters) if (owners.has(c.entity) && !c.ownerChar) RR.loadChar((c.pack || c.character) + ".articles").then(() => draw());
   }
 }
@@ -1025,7 +1025,9 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
     const i = frame - a.start;
     if (i < 0 || i >= a.x.length || a.x[i] == null) continue;
     const x = a.x[i], y = a.y[i], face = a.facing[i] || 1, A = data[a.art];
-    const owner = R.characters.find((c) => c.entity === a.owner);
+    // the owner on this frame (a parried projectile changes hands)
+    const ownerId = a.owners && a.owners[i] != null ? a.owners[i] : a.owner;
+    const owner = R.characters.find((c) => c.entity === ownerId);
     const col = owner ? slotColor(owner.slot) : "#c8c8c8";
     const r = Math.max(4 * d, ((A && (A.ecb || (A.hurt[0] && A.hurt[0].r))) || 14) * T.s);
     // hitboxes first, so a projectile's body stays visible on top of its hitbox
