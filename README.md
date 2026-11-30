@@ -15,16 +15,20 @@ At the moment it only works on the following versions of the game (I believe I'l
 * Animation names
 * ECB location
 * Change slot colors
-* Blast zonesI
+* Blast zones
 * Offstage resource usage
+* Timeline shows spark hits and kills
 * Render articles (most of them) 
 * Probably other stuff I forgot at this point
+* Kill spark recognition (Spark on kill)
+* Purple screen (Critical hit) [doesn't do something funny yet]
+* Article/Projectile parry ownership changes
+
 
 ## TODO
 
-* Kill spark recognition
-* Purple screen (do something funny)
-* Better handling of game updates (any update probably breaks the decoding algo)
+* Collision box?
+* Better handling of game updates (any update WILL break decoding as each new update gets a new protocol ID for what I assume is making sure player clients are on the same version)
 
 ## Controls
 
