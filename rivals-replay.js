@@ -960,7 +960,8 @@
           hurt_global: plain(v.GlobalHurtboxState), velocity: plain(v.Velocity),
           // mesh (as timeline.py): animation, position, rotation, scale
           anim: plain(v.FrameStartAnimation) || null, anim_pos: plain(v.FrameStartAnimationPosition),
-          mesh_pos: plain(v.FrameStartMeshTranslation), mesh_rot: plain(v.FrameStartMeshRotation), mesh_scale: plain(v.FrameStartMeshScale) });
+          mesh_pos: plain(v.FrameStartMeshTranslation), mesh_rot: plain(v.FrameStartMeshRotation), mesh_scale: plain(v.FrameStartMeshScale),
+          hits_remaining: plain(v.HitsRemaining) });      // hits left (Burnette's shield field)
       } else if (e.u16 >= 0 && "_SimulatedOrSpectatedPosition" in v) {
         const c = { slot: e.u16, character: name, entity: idx };
         // Forsburn's clones are character entities of their own; they name their owner
@@ -982,6 +983,10 @@
         c.airdodge = plain(get(v, ["MovementData", "bHasAirDodge"]));
         c.air_counts = plain(get(v, ["HitData", "AttackCountsPerAirtime"]));
         c.cooldowns = plain(v.AttackCooldowns);
+        // Burnette (as timeline.py): rewind shadow, trail images, shield charges, time power, rewind
+        c.afterimage = plain(v.AfterimageData); c.temp_afterimages = plain(v.TempAfterimages);
+        c.shield_charges = plain(v.ShieldFieldCharges); c.time_power = plain(v.TimePowerActive);
+        c.rewinding = plain(v.bUsingRewindAttack);
         c.hurt_info = (plain(v.HurtboxInfo) || []).filter(isPlainObj).map((h) => [h.HurtboxBoneName, h.HurtboxState]);
         const ih = plain(v.InputHistory) || {};
         c.inputs_down = ih.InputsDown;
@@ -1050,6 +1055,7 @@
         cur.mx.push(rnd(mp[0], 1)); cur.my.push(rnd(mp[2], 1));
         cur.mrot.push(mr && mr.some((x) => Math.abs(x) > 0.05) ? mr.map((x) => rnd(x, 1)) : null);
         cur.msx.push(ms && ms[0] < 0 ? -1 : 1);
+        if (cur.hits || a.hits_remaining != null) (cur.hits || (cur.hits = new Array(cur.x.length - 1).fill(null))).push(a.hits_remaining ?? null);
       }
       for (const c of f.characters) {
         if (!chars.has(c.entity)) chars.set(c.entity, { slot: c.slot, character: c.character, entity: c.entity, cols: {} });
@@ -1068,6 +1074,23 @@
         put("hp_angle", num(c.hitpause_joy_angle)); put("hit_by", num(c.hit_by)); put("dup_attack", num(c.dup_attack));
         put("djumps", num(c.djumps)); put("airdodge", num(c.airdodge));
         put("air_counts", pairs(c.air_counts, "AttackCount")); put("cooldowns", pairs(c.cooldowns, "CooldownFramesRemaining"));
+        // Burnette (as compact.py): columns only for characters that have the fields
+        const ai = isPlainObj(c.afterimage) ? c.afterimage : null;
+        const aiOut = ai && (ai.AfterimageFramesRemaining || 0) > 0 ? [ai.AfterimageAttack ?? null,
+          ...(Array.isArray(ai.AfterimageLocation) ? [rnd(ai.AfterimageLocation[0], 1), rnd(ai.AfterimageLocation[1], 1)] : [null, null]),
+          ai.AfterimageFacingDirection ?? null, ai.AfterimageGrounded ?? null, ai.AfterimageFramesRemaining] : null;
+        let trails = null;
+        if (Array.isArray(c.temp_afterimages)) {
+          trails = [];
+          for (const t of c.temp_afterimages) {
+            if (!isPlainObj(t) || !((t.LifetimeRemaining || 0) > 0) || !t.Animation) continue;
+            const loc = Array.isArray(t.Location) ? t.Location : [null, null, null], sc = Array.isArray(t.Scale) ? t.Scale : [1];
+            trails.push([aid(t.Animation), rnd(t.AnimPos, 4), rnd(loc[0], 1), rnd(loc[2], 1), sc[0] < 0 ? -1 : 1, t.LifetimeRemaining ?? null, t.LifetimeDuration ?? null]);
+          }
+          if (!trails.length) trails = null;
+        }
+        const extra = { afterimage: aiOut, trails, shield_charges: c.shield_charges ?? null, time_power: c.time_power ?? null, rewinding: c.rewinding ?? null };
+        for (const [key, val] of Object.entries(extra)) if (val != null || key in col) put(key, val);
         const hi = c.hurt_info || [], cur = chars.get(c.entity);
         if (!cur.hurt_names) cur.hurt_names = hi.map((h) => h[0]);
         put("hurt_states", JSON.stringify(hi.map((h) => h[0])) === JSON.stringify(cur.hurt_names) ? hi.map((h) => h[1]) : null);

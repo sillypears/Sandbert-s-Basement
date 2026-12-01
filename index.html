@@ -590,6 +590,7 @@ function draw() {
     const x = c.x[frame], y = c.y[frame];
     if (x == null) return;
     const col = slotColor(c.slot);
+    if (showSil && (c.afterimage || c.trails)) drawAfterimages(c, col, T, d, showAnim);
     const minion = !!c.ownerChar;
     const bot = c.ecb_bottom[frame] ?? 0, top = c.ecb_top[frame] ?? 180;
     const lx = c.ecb_left_x[frame] ?? -60, ly = c.ecb_left_y[frame] ?? 70;
@@ -886,6 +887,54 @@ function animAt(c, f) {
   if (!c.animFix) c.animFix = fixAnims(c.anim, c.anim_pos);
   return c.animFix[f];
 }
+// Burnette's rewind shadow (AfterimageData) names an attack, not an animation: the
+// attack's animation (grounded or aerial) from the pack, posed at its first active frame
+function attackPose(c, attack, grounded) {
+  const pack = RR.chars && RR.chars[c.pack || c.character];
+  const name = String((R.attack_names || {})[attack] || "").toLowerCase();
+  if (!pack || !name) return null;
+  const keys = Object.keys(pack.attacks).filter((k) => pack.attacks[k].file.split("_").slice(2).join("_").toLowerCase() === name && pack.anims[k]);
+  const key = keys.find((k) => /Air$/.test(k) === !grounded) || keys[0];
+  if (!key) return null;
+  const att = pack.attacks[key], A = pack.anims[key];
+  const w = att.windows.find((w) => w.hits.length);
+  const fi = Math.max(0, Math.min(A.n - 1, w ? (w.animStart || 0) + Math.min(...w.hits.map((h) => h.start)) : 0));
+  return { A, fi, name: (R.attack_names || {})[attack] };
+}
+function silPath(A, fi, x, y, face, T) {
+  ctx.beginPath();
+  for (const lp of A.polys[fi] || []) {
+    for (let i = 0; i < lp.length; i += 2) { const px = T.X(x + face * lp[i]), py = T.Y(y + lp[i + 1]); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+    ctx.closePath();
+  }
+}
+// Burnette: the rewind shadow waiting at its spot (faded, dashed, named) and the fading
+// trail images of a rewound move (TempAfterimages)
+function drawAfterimages(c, col, T, d, showAnim) {
+  const ai = c.afterimage && c.afterimage[frame];
+  if (ai) {
+    const [attack, ax, ay, af, grounded] = ai;
+    const P = attackPose(c, attack, grounded);
+    if (P && ax != null) {
+      silPath(P.A, P.fi, ax, ay, af || 1, T);
+      ctx.fillStyle = col + "2e"; ctx.fill("evenodd");
+      ctx.setLineDash([5 * d, 4 * d]); ctx.lineWidth = 1.5 * d; ctx.strokeStyle = col + "cc"; ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (ax != null) {                       // label a line below where the state label goes
+      ctx.font = 600 + " " + 11 * d + "px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = col;
+      ctx.fillText("rewind → " + ((P && P.name) || "attack " + attack), T.X(ax), T.Y(ay) + (showAnim ? 30 : 16) * d);
+    }
+  }
+  const tr = c.trails && c.trails[frame], pack = RR.chars && RR.chars[c.pack || c.character];
+  if (tr && pack) for (const [an, pos, tx, ty, tf, life, dur] of tr) {
+    const A = pack.anims[String(R.animations[an]).split(".").pop()];
+    if (!A || tx == null) continue;
+    const fi = Math.max(0, Math.min(A.n - 1, Math.round((pos || 0) * (A.rate || 60))));
+    silPath(A, fi, tx, ty, tf || 1, T);
+    ctx.globalAlpha = 0.4 * Math.max(0, Math.min(1, life / (dur || 45)));
+    ctx.fillStyle = col; ctx.fill("evenodd"); ctx.globalAlpha = 1;
+  }
+}
 function animFrame(c, f) {
   const pack = RR.chars && RR.chars[c.pack || c.character];
   const a = animAt(c, f);
@@ -1160,6 +1209,17 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
       ctx.lineTo(cx - ux * L * 0.4 + uy * Wd, cy - uy * L * 0.4 - ux * Wd);
       ctx.closePath();
       ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1 * d; ctx.strokeStyle = "#0f1216"; ctx.stroke();
+    } else if (A && A.hurt && A.hurt.length && A.hurt[0].a) {
+      // no mesh, but a hurtbox: its capsule is the body (Burnette's shield field)
+      for (const h of A.hurt) {
+        const ax2 = T.X(x + face * h.a[0]), ay2 = T.Y(y + h.a[1]), bx2 = T.X(x + face * h.b[0]), by2 = T.Y(y + h.b[1]), rr = h.r * T.s;
+        const th = Math.atan2(by2 - ay2, bx2 - ax2);
+        ctx.beginPath();
+        ctx.arc(ax2, ay2, rr, th + Math.PI / 2, th + Math.PI * 1.5);
+        ctx.arc(bx2, by2, rr, th - Math.PI / 2, th + Math.PI / 2);
+        ctx.closePath();
+        ctx.fillStyle = col + "55"; ctx.fill(); ctx.lineWidth = 2 * d; ctx.strokeStyle = col; ctx.stroke();
+      }
     } else {
       ctx.beginPath(); ctx.arc(T.X(x), T.Y(y), r, 0, Math.PI * 2);
       ctx.fillStyle = col + "40"; ctx.fill();
@@ -1181,6 +1241,16 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
         ctx.closePath();
         ctx.fillStyle = HURT_COL[cls][0]; ctx.fill();
         ctx.lineWidth = 1.5 * d; ctx.strokeStyle = HURT_COL[cls][1]; ctx.stroke();
+      }
+    }
+    // life bar (articles that take hits: Burnette's shield field): a segment per hit
+    if (a.hits && a.hits[i] != null) {
+      const max = Math.max(...a.hits.filter((v) => v != null)), top = A && A.hurt && A.hurt[0] && A.hurt[0].a
+        ? Math.max(...A.hurt.map((h) => Math.max(h.a[1], h.b[1]) + h.r)) : 40;
+      const bw = 14 * d, gap = 3 * d, bx0 = T.X(x) - (max * bw + (max - 1) * gap) / 2, by0 = T.Y(y + top) - 12 * d;
+      for (let k = 0; k < max; k++) {
+        ctx.fillStyle = k < a.hits[i] ? col : "#2a3038";
+        ctx.fillRect(bx0 + k * (bw + gap), by0, bw, 5 * d);
       }
     }
     if (showAnim) {
@@ -1331,6 +1401,16 @@ function fastFallSparkAge(c, f) {
 }
 function resourcesText(c, f) {
   if (!c.djumps || c.djumps[f] == null) return "";
+  // Burnette: shield field charges, time power, the move her rewind shadow holds
+  const bur = [];
+  if (c.shield_charges && c.shield_charges[f] != null) bur.push("shield charges " + c.shield_charges[f]);
+  if (c.time_power && c.time_power[f]) bur.push("time power");
+  const ai = c.afterimage && c.afterimage[f];
+  if (ai) bur.push("rewind → " + ((R.attack_names || {})[ai[0]] || "attack " + ai[0]));
+  const tail = bur.length ? " · " + bur.join(" · ") : "";
+  return resourcesBase(c, f) + tail;
+}
+function resourcesBase(c, f) {
   const names = R.attack_names || {}, nm = (a) => names[a] || "move " + a;
   const cooldown = (c.cooldowns && c.cooldowns[f] || []).map(([a, n]) => nm(a) + " " + n + "f").join(", ");
   if (c.grounded && c.grounded[f]) return "grounded · jumps and air dodge refreshed" + (cooldown ? " · cooldown: " + cooldown : "");
