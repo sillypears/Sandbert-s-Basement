@@ -818,6 +818,8 @@
     return out.length ? out : null;
   };
   const KILL_EFFECTS = { "Strong Hit Effect": "spark", "Critical Hit Effect": "critical" };
+  // other effects exported as per-character events (as timeline.py FX_EVENTS)
+  const FX_EVENTS = { "Fastfall": "fast_falls" };
   const enumDict = (names) => Object.fromEntries(names.map((n, i) => [String(i), n]).filter(([, n]) => n != null));
 
   function isPlainObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -945,7 +947,7 @@
         // kill effects (as timeline.py): spark = "Strong Hit Effect", critical screen =
         // "Critical Hit Effect"
         const fx = plain(v.VfxName);
-        if (KILL_EFFECTS[fx]) kfx.push({ entity: idx, name: fx, host: plain(v.HostEntityIndex) });
+        if (KILL_EFFECTS[fx] || FX_EVENTS[fx]) kfx.push({ entity: idx, name: fx, host: plain(v.HostEntityIndex) });
       } else if ("ArticleData" in v) {
         // articles (projectiles, spawned objects): ArticleData names the ART_* asset
         const pos = plain(e.u16 >= 0 ? v._SimulatedOrSpectatedPosition : v._NeitherSimulatedNorSpectatedPosition);
@@ -1018,13 +1020,16 @@
     // articles: one record per lifetime (entity ids are reused), arrays from `start`
     const outArts = [], liveArts = new Map();
     const killEffects = []; let prevFx = new Set();
+    const fxEvents = {}; for (const k of Object.values(FX_EVENTS)) fxEvents[k] = [];
     frames.forEach((f, i) => {
       gframe.push(f.gameplay_frame ?? null);
       clock.push(f.clock_remaining_s == null ? null : Math.round(f.clock_remaining_s * 100));
       const curFx = new Set();
       for (const e of f.kill_fx || []) {
         const key = e.entity + "|" + e.name; curFx.add(key);
-        if (!prevFx.has(key)) killEffects.push({ frame: i, kind: KILL_EFFECTS[e.name], target: e.host });
+        if (prevFx.has(key)) continue;
+        if (FX_EVENTS[e.name]) fxEvents[FX_EVENTS[e.name]].push({ frame: i, target: e.host });
+        else killEffects.push({ frame: i, kind: KILL_EFFECTS[e.name], target: e.host });
       }
       prevFx = curFx;
       for (const a of f.articles || []) {
@@ -1114,7 +1119,7 @@
       attack_names: enumDict(enums.ERivalsCharacterAttack || []),
       format: "rivals2-replay-compact/2", file: fileName, stage: splitAsset(h.stage_skin), frame_count: n,
       tick_rate: prof.tick_rate, input_bits: bits, clock_start_gameplay_frame: CLOCK_START_FRAME,
-      gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats, articles: outArts, kill_effects: killEffects,
+      gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats, articles: outArts, kill_effects: killEffects, ...fxEvents,
       decode: { stop, errors: [], decoder: "js" },
     };
   }

@@ -626,6 +626,21 @@ function draw() {
       for (const hb of activeHitboxes(c, frame, pose))
         drawHitbox(hb, x + face * hb.x, y + hb.y, face, host, T, d, hitLabels, hitboxSweepFrom(c, frame, hb.def, hb.name));
     }
+    // fast-fall spark: a four-point star at the character's centre for 10 frames
+    const ffAge = fastFallSparkAge(c, frame);
+    if (ffAge != null) {
+      const cx = T.X(x), cy = T.Y(y + ((c.ecb_bottom[frame] ?? 0) + (c.ecb_top[frame] ?? 180)) / 2);
+      const R0 = (26 + 30 * (1 - ffAge / 10)) * d, r0 = 6 * d;
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const ang = k * Math.PI / 4 + Math.PI / 4, rr = k % 2 ? r0 : R0;
+        (k ? ctx.lineTo : ctx.moveTo).call(ctx, cx + rr * Math.cos(ang), cy + rr * Math.sin(ang));
+      }
+      ctx.closePath();
+      ctx.globalAlpha = 1 - ffAge / 12;
+      ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.lineWidth = 2 * d; ctx.strokeStyle = col; ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     // labels
     ctx.textAlign = "center"; ctx.fillStyle = "#e6e9ee";
     ctx.font = 600 + " " + 13 * d + "px system-ui, sans-serif";
@@ -644,7 +659,8 @@ function draw() {
         const hgName = hg != null && hg !== 11 && R.hurtbox_states ? "  ·  " + R.hurtbox_states[hg] : "";
         const win = c.window && c.window[frame] != null && pose && pose.att
           ? "  ·  " + ((pose.att.windows[c.window[frame]] || {}).name || "w" + c.window[frame]) + " " + (c.window_timer[frame] ?? "") : "";
-        ctx.fillText(shortAnim(R.animations[a]) + win + hgName, T.X(x), T.Y(y + bot) + 16 * d);
+        const ff = fastFalling(c, frame) ? "  ·  fast fall" : "";
+        ctx.fillText(shortAnim(R.animations[a]) + win + hgName + ff, T.X(x), T.Y(y + bot) + 16 * d);
       }
     }
   });
@@ -1277,6 +1293,27 @@ function lightList(card) {
 // airtime (e.g. a burned recovery special) and move cooldowns; all from the replay
 // (MovementData, HitData.AttackCountsPerAirtime, AttackCooldowns), max double jumps
 // from the character data (chardata.js)
+// fast falls: the game's "Fastfall" effect (the spark on the model) starts one; it lasts
+// while the character keeps falling at that speed in the air (until they land, get hit,
+// jump, ...). Ranges are worked out once per character.
+function fastFallRanges(c) {
+  if (c.ffRanges) return c.ffRanges;
+  c.ffRanges = [];
+  for (const e of R.fast_falls || []) {
+    if (e.target !== c.entity || !c.vy) continue;
+    const v0 = c.vy[e.frame];
+    let g = e.frame;
+    while (g + 1 < c.vy.length && g - e.frame < 600 && !(c.grounded && c.grounded[g + 1]) &&
+      c.vy[g + 1] != null && v0 != null && c.vy[g + 1] <= v0 + 0.05) g++;
+    c.ffRanges.push([e.frame, g]);
+  }
+  return c.ffRanges;
+}
+function fastFalling(c, f) { return fastFallRanges(c).some(([a, b]) => f >= a && f <= b); }
+function fastFallSparkAge(c, f) {
+  for (const [a] of fastFallRanges(c)) if (f >= a && f - a < 10) return f - a;
+  return null;
+}
 function resourcesText(c, f) {
   if (!c.djumps || c.djumps[f] == null) return "";
   const names = R.attack_names || {}, nm = (a) => names[a] || "move " + a;
@@ -1284,6 +1321,7 @@ function resourcesText(c, f) {
   if (c.grounded && c.grounded[f]) return "grounded · jumps and air dodge refreshed" + (cooldown ? " · cooldown: " + cooldown : "");
   const max = ((RR.charData || {})[c.pack || c.character] || {}).maxDoubleJumps ?? 1;
   const parts = ["jumps " + Math.max(0, max - c.djumps[f]) + "/" + max,
+    ...(fastFalling(c, f) ? ["fast falling"] : []),
     "air dodge " + (c.airdodge && c.airdodge[f] ? "✓" : "✗")];
   const used = (c.air_counts && c.air_counts[f] || []).map(([a, n]) => nm(a) + (n > 1 ? "×" + n : "")).join(", ");
   if (used) parts.push("used: " + used);
