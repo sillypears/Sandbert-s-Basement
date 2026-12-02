@@ -3,6 +3,8 @@
 A companion tool to review replays for Rivals of Aether 2. The site allows for frame by frame deconstructing of replay files (in known formats) to show how and what was happening at the time during each game. 
 
 At the moment it only works on the following versions of the game (I believe I'll need to create a profile for every protocol version that gets created by the game)
+
+* 1.8.0 - 12-01-2026 - 31433
 * 1.7.5 - 11-19-2026 - 31335
 
 ## Current features:
