@@ -30,7 +30,8 @@ At the moment it only works on the following versions of the game (I believe I'l
 ## TODO
 
 * Collision box?
-* Better handling of game updates (any update WILL break decoding as each new update gets a new protocol ID for what I assume is making sure player clients are on the same version)
+* Better handling of game updates
+  * After the update from 1.7.5 to 1.8.0 the pipelines built for this appear to handle the brunt of the work needed. This is because no protocols changed, just assets/internal systems.
 
 ## Controls
 
