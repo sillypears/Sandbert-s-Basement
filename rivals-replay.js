@@ -940,9 +940,11 @@
       const e = slot.entities.get(idx) || {};
       if (name === "rivalsgamestateentity") {
         const gs = v.GameplaySession || {};
-        game = { gameplay_frame: plain(gs.GameplayFrame), time_setting_min: plain(v.TimeSettingInMinutes) };
+        game = { gameplay_frame: plain(gs.GameplayFrame), time_setting_min: plain(v.TimeSettingInMinutes),
+          session_frame: plain((v.OnlineSession || {}).SessionFrame) };
       } else if (name === "rivalsplayerentity") {
-        players[e.u16] = { name: plain(v.DisplayName), tag: plain(v.PlayerTagName), stocks: plain(v.StocksRemaining) };
+        players[e.u16] = { name: plain(v.DisplayName), tag: plain(v.PlayerTagName), stocks: plain(v.StocksRemaining),
+          ping: plain(v.Ping), disconnected: plain(v.bIsDisconnected) };     // network (as timeline.py)
       } else if (name === "rivalsvfxentity") {
         // kill effects (as timeline.py): spark = "Strong Hit Effect", critical screen =
         // "Critical Hit Effect"
@@ -1013,6 +1015,23 @@
     }
     for (const c of chars) { const p = players[c.slot]; if (p) { c.player = p.name; c.tag = p.tag; c.stocks = p.stocks; } }
     out.characters = chars; out.platforms = plats; out.articles = arts; out.kill_fx = kfx;
+    out.session_frame = game.session_frame;
+    // network per player slot (as timeline.py): frames the player's sim time is behind
+    // this frame, ping, disconnected
+    const net = new Map();
+    for (const pid of [...(slot.pdata || new Map()).keys()].sort((a, b) => a - b)) {
+      let d = turn - slot.pdata.get(pid);                         // turns wrap at MOD
+      if (d > MOD / 2) d -= MOD; else if (d < -MOD / 2) d += MOD;
+      net.set(pid, { behind: d });
+    }
+    for (const [k, p] of Object.entries(players)) {
+      const s = Number(k);
+      if (Number.isInteger(s) && s >= 0) {
+        if (!net.has(s)) net.set(s, {});
+        Object.assign(net.get(s), { ping: p.ping, disconnected: p.disconnected });
+      }
+    }
+    out.net = net;
     return out;
   }
 
@@ -1026,8 +1045,18 @@
     const outArts = [], liveArts = new Map();
     const killEffects = []; let prevFx = new Set();
     const fxEvents = {}; for (const k of Object.values(FX_EVENTS)) fxEvents[k] = [];
+    // network, per player slot (as compact.py): ping, frames behind, disconnects
+    const net = new Map(); let online = false;
     frames.forEach((f, i) => {
       gframe.push(f.gameplay_frame ?? null);
+      if (f.session_frame != null && f.session_frame !== -1) online = true;
+      for (const [s, v] of f.net || []) {
+        if (!net.has(s)) net.set(s, { slot: s, ping: new Array(n).fill(null), behind: new Array(n).fill(null), disconnected: [] });
+        const col = net.get(s);
+        col.ping[i] = v.ping ?? null;
+        col.behind[i] = rnd(v.behind ?? null, 3);
+        if (v.disconnected) col.disconnected.push(i);
+      }
       clock.push(f.clock_remaining_s == null ? null : Math.round(f.clock_remaining_s * 100));
       const curFx = new Set();
       for (const e of f.kill_fx || []) {
@@ -1140,9 +1169,10 @@
       hurtbox_states: enumDict(enums.ERivalsHurtboxState || HURTBOX_STATES),
       character_states: enumDict(enums.ERivalsCharacterState || CHARACTER_STATES),
       attack_names: enumDict(enums.ERivalsCharacterAttack || []),
-      format: "rivals2-replay-compact/2", file: fileName, stage: splitAsset(h.stage_skin), frame_count: n,
+      format: "rivals2-replay-compact/2", file: fileName, build: prof.protocol, stage: splitAsset(h.stage_skin), frame_count: n,
       tick_rate: prof.tick_rate, input_bits: bits, clock_start_gameplay_frame: CLOCK_START_FRAME,
       gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats, articles: outArts, kill_effects: killEffects, ...fxEvents,
+      network: { online, players: [...net.keys()].sort((a, b) => a - b).map((s) => net.get(s)) },
       decode: { stop, errors: [], decoder: "js" },
     };
   }

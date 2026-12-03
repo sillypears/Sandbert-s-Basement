@@ -38,6 +38,21 @@
     background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
   #linkdlg .note { color: var(--muted); font-size: 12px; margin: 8px 0 12px; line-height: 1.45; }
   #linkdlg .row { display: flex; justify-content: flex-end; gap: 8px; }
+  /* "Network" dialog: network report for the loaded replay (netreport.js) */
+  #netdlg { width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 18px 20px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); line-height: 1.45; }
+  #netdlg::backdrop { background: rgba(5, 7, 10, 0.7); }
+  #netdlg h2 { margin: 0 0 10px; font-size: 16px; }
+  #netdlg h3 { margin: 14px 0 6px; font-size: 13px; }
+  #netdlg .note { color: var(--muted); font-size: 12px; margin: 6px 0; }
+  #netdlg .tw { overflow-x: auto; }
+  #netdlg table { border-collapse: collapse; font-size: 12px; width: 100%; }
+  #netdlg th, #netdlg td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #netdlg th { color: var(--muted); font-weight: 500; }
+  #netdlg .ev { display: block; width: 100%; text-align: left; margin: 2px 0; padding: 4px 8px; font-size: 12px; }
+  #netdlg .evs { max-height: 220px; overflow-y: auto; }
+  #netdlg .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  #netdlg .logrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
   body { display: flex; flex-direction: column; }
@@ -201,6 +216,7 @@
     <span class="frameinfo" id="frameinfo"></span>
     <span class="clock" id="clock">-:--.--</span>
     <button id="save" title="Download the decoded compact JSON" disabled><span class="lg">Save JSON</span><span class="sm">Save</span></button>
+    <button id="netbtn" title="Network report: ping and late inputs per player; add your game log for the server and the game's own warnings" disabled><span class="lg">Network</span><span class="sm">Net</span></button>
     <label class="loadbtn" title="Open a replay file"><span class="lg">Open replay</span><span class="sm">Open</span><input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
     <button id="openlink" title="Open a replay from a web address"><span class="lg">Open link</span><span class="sm">Link</span></button>
     <a class="loadbtn" href="https://github.com/sillypears/Sandbert-s-Basement/issues/new" target="_blank" rel="noopener" title="Report an issue on GitHub"><span class="lg">Open Issue</span><span class="sm">Issue</span></a>
@@ -224,6 +240,19 @@
       updates to a shareable link.</p>
     <div class="row"><button type="button" onclick="this.closest('dialog').close('cancel')">Cancel</button><button value="open">Open</button></div>
   </form>
+</dialog>
+<dialog id="netdlg" aria-labelledby="netTitle">
+  <h2 id="netTitle">Network report</h2>
+  <div id="netbody"></div>
+  <div class="logrow">
+    <label class="loadbtn" title="Your game log (Rivals2.log) from the day of the match"><span>Add game log</span><input type="file" id="netlog" accept=".log,.txt" hidden></label>
+    <span class="note" id="netlogstatus"></span>
+  </div>
+  <p class="note">The game log adds the server (address, region, match ID) and the game's own warnings
+    during the match. Only your own log covers your matches. Folder: <code>%LOCALAPPDATA%\Rivals2\Saved\Logs</code>;
+    <code>Rivals2.log</code> is the latest session, older ones are <code>Rivals2-backup-&lt;date&gt;.log</code>.
+    It is read in your browser and never uploaded; your own IP and account IDs in it are left out of the report.</p>
+  <div class="row"><button type="button" onclick="this.closest('dialog').close()">Close</button><button type="button" id="netdl">Download report (.md)</button></div>
 </dialog>
 <dialog id="about" aria-labelledby="aboutTitle">
   <h2 id="aboutTitle">This project was built with help of an LLM</h2>
@@ -266,6 +295,7 @@
 <script src="version.js"></script>
 <script src="stages.js"></script>
 <script src="chardata.js"></script>
+<script src="netreport.js"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -376,6 +406,7 @@ function load(doc, name) {
   $("fname").textContent = (name || R.file) + "  —  " + (R.stage || "");
   $("drop").classList.add("hidden");
   $("save").disabled = false;
+  $("netbtn").disabled = false;
   $("scrub").max = R.frame_count - 1;
   computeCamera();
   computeHits();
@@ -1603,7 +1634,7 @@ async function openReplay(name, getBuffer) {
         "<br><span class='hint'>Currently supported: Rivals 2 " + esc(supportedText()) + ".</span>"
       : "<b>Could not decode this replay</b><br>" + esc(e.message)) + info +
       "<br><br><span class='hint'>Drop another replay to try again.</span>");
-    R = null; draw(); $("hud").innerHTML = ""; $("save").disabled = true;
+    R = null; draw(); $("hud").innerHTML = ""; $("save").disabled = true; $("netbtn").disabled = true;
   } finally { busy = false; }
 }
 $("save").onclick = () => {
@@ -1615,7 +1646,60 @@ $("save").onclick = () => {
 };
 $("file").onchange = (e) => e.target.files[0] && readFile(e.target.files[0]);
 document.addEventListener("dragover", (e) => { e.preventDefault(); });
-document.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  if (/\.(log|txt)$/i.test(f.name)) { addNetLog(f); return; }     // a game log: for the network report
+  readFile(f);
+});
+// ---------------------------------------------------------------- network report
+// (netreport.js). The game log stays in memory for the next replay too.
+let netLog = null, netRep = null;
+function addNetLog(file) {
+  if (!R) { alert("Open the replay first, then add the game log."); return; }
+  file.text().then((t) => { netLog = { name: file.name, text: t }; openNet(); })
+    .catch((e) => alert("Could not read: " + e));
+}
+function openNet() {
+  if (!R) return;
+  netRep = RR.netReport(R, { logText: netLog && netLog.text, buildLabel: (RR.buildLabels || {})[R.build],
+    version: RR.version && RR.version.version });
+  const body = $("netbody");
+  $("netdl").disabled = !!netRep.error;
+  if (netRep.error) { body.innerHTML = "<p>" + esc(netRep.error) + "</p>"; $("netlogstatus").textContent = ""; }
+  else {
+    const S = netRep.summary, f2 = (x) => (x == null || !isFinite(x) ? "-" : Math.round(x * 100) / 100);
+    let h = "<p class='note'>" + (R.network.online ? "Online match." : "Local match: ping and timing aren't meaningful.") +
+      " Frames: the first " + 30 + " are skipped (joining).</p><div class='tw'><table><tr><th>Player</th><th>Ping (median, max)</th>" +
+      "<th>Behind server, frames (median, max)</th><th>Frames with no input progress</th><th>Late inputs</th></tr>";
+    for (const p of S.players) h += "<tr><td>" + esc(p.label) + "</td><td>" + f2(p.ping[1]) + " ms, " + f2(p.ping[2]) + " ms</td><td>" +
+      f2(p.behind[0]) + ", " + f2(p.behind[2]) + "</td><td>" + p.stalls + "</td><td>" + p.lateEvents +
+      (p.lateEvents ? " (longest " + (p.longestLate / 60).toFixed(2) + " s)" : "") + "</td></tr>";
+    h += "</table></div><h3>Events (click to jump)</h3>";
+    if (!S.events.length) h += "<p class='note'>None found.</p>";
+    else h += "<div class='evs'>" + S.events.slice(0, 200).map((e) => "<button class='ev' data-f='" + e.frame + "'>" + e.frame +
+      (R.clock_cs && R.clock_cs[e.frame] != null ? " · " + fmtClock(R.clock_cs[e.frame]) : "") + " — " + esc(e.text) +
+      (e.logNote ? " <span class='note'>(log: " + esc(e.logNote) + ")</span>" : "") + "</button>").join("") + "</div>";
+    body.innerHTML = h;
+    for (const b of body.querySelectorAll(".ev")) b.onclick = () => { setFrame(Number(b.dataset.f)); $("netdlg").close(); };
+    const L = S.log;
+    $("netlogstatus").textContent = !netLog ? "No game log added." :
+      L.error ? netLog.name + ": " + L.error + "." :
+      netLog.name + ": match found" + (L.server ? ", server " + (L.server.region || L.server.ip) : "") +
+        ", " + L.timing.length + " connection/timing warnings.";
+  }
+  if (!$("netdlg").open) $("netdlg").showModal();
+}
+$("netbtn").onclick = openNet;
+$("netlog").onchange = (e) => { if (e.target.files[0]) addNetLog(e.target.files[0]); e.target.value = ""; };
+$("netdl").onclick = () => {
+  if (!netRep || netRep.error) return;
+  const blob = new Blob([netRep.markdown], { type: "text/markdown" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = String(R.file || "replay").replace(/\.(rpl|json)$/i, "") + "-network.md"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
 // ?src=<url>: open a replay (.rpl) or compact JSON from a link, e.g. one hosted by a
 // tournament. Another site's file can only be read if its server allows it (CORS:
 // Access-Control-Allow-Origin). GitHub page links (github.com/<owner>/<repo>/raw|blob/...)
