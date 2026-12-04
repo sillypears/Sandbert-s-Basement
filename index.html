@@ -717,8 +717,8 @@ function draw() {
       const a = animAt(c, frame);
       if (a != null) {
         ctx.font = 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#8c95a3";
-        const hg = c.hurt_global ? c.hurt_global[frame] : null;
-        const hgName = hg != null && hg !== 11 && R.hurtbox_states ? "  ·  " + R.hurtbox_states[hg] : "";
+        const hgOv = hurtOverride(c.hurt_global ? c.hurt_global[frame] : null);
+        const hgName = hgOv ? "  ·  " + hgOv : "";
         const win = c.window && c.window[frame] != null && pose && pose.att
           ? "  ·  " + ((pose.att.windows[c.window[frame]] || {}).name || "w" + c.window[frame]) + " " + (c.window_timer[frame] ?? "") : "";
         const ff = fastFalling(c, frame) ? "  ·  fast fall" : "";
@@ -1063,23 +1063,35 @@ const HURT_COL = {
   defend: ["rgba(190,120,255,0.25)", "rgba(190,120,255,0.95)"],
   other: ["rgba(160,160,160,0.2)", "rgba(160,160,160,0.8)"],
 };
-function hurtClass(st) {
-  if (st === 0 || st === 3 || st === 4 || st === 11 || st == null) return "hit";
-  if (st === 2 || st === 8) return "intangible";
-  if (st === 1) return "invulnerable";
-  if (st === 5 || st === 6 || st === 7 || st === 10) return "defend";
-  if (st === 12) return null;          // Inactive: not drawn
-  return "other";
+// Classes go by state name: the numbers differ between builds (1.8.0 added
+// ReflectOnly at 9, which moved Default from 11 to 12 and Inactive to 13).
+const HURT_CLASS = {
+  Vulnerable: "hit", Ungrabbable: "hit", Unhitgrabbable: "hit", Default: "hit",
+  Intangible: "intangible", ProjectileIntangible: "intangible", Invulnerable: "invulnerable",
+  Shielding: "defend", Parrying: "defend", ProjectileParrying: "defend", Countering: "defend",
+  Inactive: null,                      // not drawn
+};
+function hurtName(st) {
+  if (st == null) return null;
+  return (R.hurtbox_states || {})[st] ?? (RR.HURTBOX_STATES || [])[st] ?? String(st);
+}
+function hurtClass(name) {
+  if (name == null) return "hit";
+  return name in HURT_CLASS ? HURT_CLASS[name] : "other";
+}
+// GlobalHurtboxState name when it overrides the per-capsule states (anything but Default)
+function hurtOverride(g) {
+  const n = hurtName(g);
+  return n == null || n === "Default" ? null : n;
 }
 function drawHurtboxes(c, f, pose, x, y, face, T, d) {
   const pack = RR.chars[c.pack || c.character], caps = pack.hurtboxes || [], ends = pose.A.hurt[pose.fi];
   if (!ends) return;
-  const g = c.hurt_global ? c.hurt_global[f] : null;
+  const g = hurtOverride(c.hurt_global ? c.hurt_global[f] : null);
   const per = {};
   if (c.hurt_names && c.hurt_states && c.hurt_states[f]) c.hurt_names.forEach((n, i) => { if (!(n in per)) per[n] = c.hurt_states[f][i]; });
   caps.forEach((h, k) => {
-    const st = g != null && g !== 11 ? g : (h.bone in per ? per[h.bone] : 11);
-    const cls = hurtClass(st); if (!cls) return;
+    const cls = hurtClass(g || (h.bone in per ? hurtName(per[h.bone]) : "Default")); if (!cls) return;
     const ax = T.X(x + face * ends[4 * k]), ay = T.Y(y + ends[4 * k + 1]);
     const bx = T.X(x + face * ends[4 * k + 2]), by = T.Y(y + ends[4 * k + 3]);
     const r = Math.max(1.5, h.radius * T.s), th = Math.atan2(by - ay, bx - ax);
@@ -1333,10 +1345,9 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
       ctx.beginPath(); ctx.arc(T.X(x), T.Y(y), 2.5 * d, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
     }
     if (showHurt && A) {
-      const g = a.hurt_global[i];
+      const g = hurtOverride(a.hurt_global[i]);
       for (const h of A.hurt) {
-        const def = R.hurtbox_states ? Object.keys(R.hurtbox_states).find((k) => R.hurtbox_states[k] === h.state) : null;
-        const cls = hurtClass(g != null && g !== 11 ? g : (def != null ? Number(def) : 11));
+        const cls = hurtClass(g || h.state || "Default");
         if (!cls) continue;
         const ax = T.X(x + face * h.a[0]), ay = T.Y(y + h.a[1]), rr = Math.max(1.5, h.r * T.s);
         const bx = h.b ? T.X(x + face * h.b[0]) : ax, by = h.b ? T.Y(y + h.b[1]) : ay;
