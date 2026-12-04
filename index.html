@@ -216,7 +216,7 @@
     <span class="frameinfo" id="frameinfo"></span>
     <span class="clock" id="clock">-:--.--</span>
     <button id="save" title="Download the decoded compact JSON" disabled><span class="lg">Save JSON</span><span class="sm">Save</span></button>
-    <button id="netbtn" title="Network report: ping and late inputs per player; add your game log for the server and the game's own warnings" disabled><span class="lg">Network</span><span class="sm">Net</span></button>
+    <button id="netbtn" title="Network report: ping and sim time per player, server and match info; add your game log for the server's address and the game's own warnings" disabled><span class="lg">Network</span><span class="sm">Net</span></button>
     <label class="loadbtn" title="Open a replay file"><span class="lg">Open replay</span><span class="sm">Open</span><input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
     <button id="openlink" title="Open a replay from a web address"><span class="lg">Open link</span><span class="sm">Link</span></button>
     <a class="loadbtn" href="https://github.com/sillypears/Sandbert-s-Basement/issues/new" target="_blank" rel="noopener" title="Report an issue on GitHub"><span class="lg">Open Issue</span><span class="sm">Issue</span></a>
@@ -1679,7 +1679,7 @@ function openNet() {
       (Rs.set && Rs.set.wins_required ? " · " + Rs.set.format.replace("bo", "Bo") + " game " + Rs.set.game + ", set " + Rs.players.map((p) => p.set_wins ?? "-").join("–") : "") + ".";
     let h = (where ? "<p>" + esc(where) + "</p>" : "") + (resText ? "<p>" + esc(resText) + "</p>" : "") + "<p class='note'>" + (R.network.online ? "Online match." : "Local match: ping and timing aren't meaningful.") +
       " Frames: the first " + 30 + " are skipped (joining).</p><div class='tw'><table><tr><th>Player</th><th>Ping (median, max)</th>" +
-      "<th>Behind server, frames (median, max)</th><th>Frames with no input progress</th><th>Late inputs</th></tr>";
+      "<th>Sim time behind frame (median, max)</th><th>Frames where it didn't advance</th><th>Stretches over median + 3</th></tr>";
     for (const p of S.players) h += "<tr><td>" + esc(p.label) + "</td><td>" + f2(p.ping[1]) + " ms, " + f2(p.ping[2]) + " ms</td><td>" +
       f2(p.behind[0]) + ", " + f2(p.behind[2]) + "</td><td>" + p.stalls + "</td><td>" + p.lateEvents +
       (p.lateEvents ? " (longest " + (p.longestLate / 60).toFixed(2) + " s)" : "") + "</td></tr>";

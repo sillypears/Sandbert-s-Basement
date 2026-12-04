@@ -4,13 +4,11 @@
 //   RR.netReport(R, { logText, buildLabel, version }) -> { markdown, summary }
 //
 // From the replay (R.network, see rivals_replay/README.md):
-//   ping     each player's ping as the game reports it (it looks smoothed: it moves
-//            about 1 ms at a time), per frame
-//   behind   how many frames each player's sim time (the snapshot's per-player time)
-//            is behind the frame. It behaves like input arrival: it normally wobbles
-//            within about a frame, stops advancing for a few frames at a time, then
-//            catches up all at once. That reading is inferred from the data, not from
-//            the game's code.
+//   ping     RivalsPlayerEntity.Ping per player, per frame (observed: moves about
+//            1 ms at a time)
+//   behind   the record's frame minus each player's sim time (the snapshot's
+//            per-player time). Observed: steady per player, sometimes stops advancing
+//            for some frames and then jumps forward. What drives it isn't known.
 //   disconnected  frames where the game flagged the player as disconnected
 //   auto_save     each player's replay auto-save setting
 //   match         header (match type, favorite, title), the SnapNet server session,
@@ -28,7 +26,7 @@
   const RR = root.RR = root.RR || {};
   const FPS = 60;
   const START = 30;          // first half second: everyone joins with a big jump; skipped
-  const LATE = 3;            // frames over a player's normal value counted as late
+  const LATE = 3;            // frames above a player's median that start a listed stretch
   const PING_SETTLE = 600;   // ping starts high and settles over ~10 s: no spikes before
 
   // the game's enums (1.8.0 exe)
@@ -98,7 +96,7 @@
       for (const r of late) {
         let peak = -Infinity; for (let i = r.start; i <= r.end; i++) peak = Math.max(peak, L[i]);
         events.push({ frame: r.start, slot: p.slot, kind: "late", end: r.end, peak, base,
-          text: label + " inputs late: up to " + f2(peak) + " frames behind (normally " + f2(base) + ") for " + secs(r.end - r.start + 1) });
+          text: label + " sim time up to " + f2(peak) + " frames behind (median " + f2(base) + ") for " + secs(r.end - r.start + 1) });
       }
       const pm = median(Ps);
       let spikes = [];
@@ -108,12 +106,12 @@
         for (const r of spikes) {
           let peak = -Infinity; for (let i = r.start; i <= r.end; i++) peak = Math.max(peak, P[i]);
           events.push({ frame: r.start, slot: p.slot, kind: "ping", end: r.end, peak,
-            text: label + " ping spike: " + peak + " ms (normally " + pm + " ms) for " + secs(r.end - r.start + 1) });
+            text: label + " ping up to " + peak + " (median " + pm + ") for " + secs(r.end - r.start + 1) });
         }
       }
       const disc = runs(n, 0, (i) => (p.disconnected || []).includes(i));
       for (const r of disc) events.push({ frame: r.start, slot: p.slot, kind: "disconnected", end: r.end,
-        text: label + " flagged disconnected for " + secs(r.end - r.start + 1) });
+        text: label + " bIsDisconnected set for " + secs(r.end - r.start + 1) });
       let longest = 0; for (const r of late) longest = Math.max(longest, r.end - r.start + 1);
       players.push({ slot: p.slot, label,
         ping: [Math.min(...Ps.filter((x) => x != null)), pm, Math.max(...Ps.filter((x) => x != null))],
@@ -310,7 +308,7 @@
       ["Stage", String(R.stage || "-").replace(/^.*StageSkin_/, "")], ["Length", n + " frames (" + secs(n) + ")"],
       ["Online", R.network.online ? "yes" : "no (local match)"]];
     if (M.type != null) rows.push(["Match type", named(MATCH_TYPES)(M.type)]);
-    if (S.queue) rows.push(["Queue", S.queue + (/^Alt_/.test(S.queue) ? " (Alt_: the client's Alt matchmaking mode)" : /^(Beta|Dev)_/.test(S.queue) ? " (test matchmaking mode)" : "")]);
+    if (S.queue) rows.push(["Queue", S.queue + (/^Alt_/.test(S.queue) ? " (Alt_: the client's Alt matchmaking mode)" : /^(Beta|Dev)_/.test(S.queue) ? " (the client's " + S.queue.split("_")[0] + " matchmaking mode)" : "")]);
     if (S.region || (okLog && log.server && log.server.region)) {
       const reg = S.region || log.server.region;
       rows.push(["Server region", reg + (okLog && log.location ? " (" + log.location + ")" : "")]);
@@ -327,13 +325,13 @@
         S.singles ? "singles" : S.doubles ? "doubles" : S.ffa ? "free for all" : null].filter(Boolean).join(", ");
       rows.push(["Kind", kind + (S.player_count != null ? ", " + S.player_count + " players" : "") + (S.season != null ? ", season " + S.season : "")]);
       const flags = [["listen server", S.listen_server], ["fair lag for host", S.fair_lag_for_host], ["backfilling", S.backfilling], ["matchmade crews", S.matchmade_crews]];
-      rows.push(["Server flags", flags.filter((x) => x[1]).map((x) => x[0]).join(", ") || "none set (dedicated server)"]);
+      rows.push(["Server flags", flags.filter((x) => x[1]).map((x) => x[0]).join(", ") || "none set"]);
     }
-    if (R.network.online && M.session_id && /[1-9a-f]/.test(M.session_id)) rows.push(["Server session", M.session_id + (M.session_ms ? ", this game ran " + mmss(M.session_ms[0]) + " to " + mmss(M.session_ms[1]) + " into it" : "") + " (games on the same server connection share it)"]);
+    if (R.network.online && M.session_id && /[1-9a-f]/.test(M.session_id)) rows.push(["Server session", M.session_id + (M.session_ms ? ", this game ran " + mmss(M.session_ms[0]) + " to " + mmss(M.session_ms[1]) + " into it" : "") + ""]);
     const res = R.result;
     if (res) {
       const who = (p) => playerLabel(R, p.slot);
-      if (!res.finished) rows.push(["Result", "none: the replay ends before the match finished (quit, cancelled or disconnected)"]);
+      if (!res.finished) rows.push(["Result", "none recorded: the replay ends before the match ended"]);
       else {
         const w = res.players.filter((p) => p.rank === 0), l = res.players.filter((p) => p.rank !== 0);
         rows.push(["Result", (w.length ? w.map(who).join(" and ") + " won" + (w.length === 1 && w[0].stocks != null ? " with " + w[0].stocks + " stock" + (w[0].stocks === 1 ? "" : "s") + " left" : "") : "no winner recorded") +
@@ -360,8 +358,8 @@
     md.push(table(["", ""], rows));
 
     md.push("## Players", "");
-    md.push(table(["Player", "Ping min / median / max", "Behind server: median / 99% / max (frames)", "Frames with no input progress", "Late-input events (longest)", "Ping spikes", "Disconnected frames", "Replay auto-save"],
-      rep.players.map((p) => [p.label, p.ping.map((x) => x == null || !isFinite(x) ? "-" : x + " ms").join(" / "),
+    md.push(table(["Player", "Ping min / median / max", "Sim time behind frame: median / 99% / max (frames)", "Frames where sim time didn't advance", "Stretches over median + " + LATE + " (longest)", "Ping rises", "Disconnected frames", "Replay auto-save"],
+      rep.players.map((p) => [p.label, p.ping.map((x) => x == null || !isFinite(x) ? "-" : String(x)).join(" / "),
         p.behind.map(f2).join(" / "), p.stalls + " (" + f2(p.stallsPerMin) + "/min)",
         p.lateEvents + (p.lateEvents ? " (" + secs(p.longestLate) + ")" : ""), String(p.pingSpikes), String(p.disconnectedFrames),
         p.autoSave == null ? "-" : AUTO_SAVE[p.autoSave] || String(p.autoSave)])));
@@ -399,13 +397,14 @@
     }
 
     md.push("## How to read this", "");
-    md.push("- **Ping** is the value the game stores for each player in the replay, about once per frame, in milliseconds (it matches the matchmaking test). It looks smoothed (it changes about 1 ms at a time).");
-    md.push("- **Behind server** is how many frames each player's time in the replay is behind the match frame. It behaves like input arrival: steady normally, then it stops moving for a few frames and catches up all at once. That reading is inferred from replays, not confirmed in the game's code. It doesn't follow ping (a player at 235 ms sat about 5 frames behind, like players at 40–50 ms): ping is latency, the stops are irregular delivery.");
-    md.push("- **Frames with no input progress** counts frames where that player's time didn't move. **Late-input events** are stretches more than " + LATE + " frames above that player's normal value.");
-    md.push("- The first " + START + " frames are skipped (everyone joins with a jump), and ping spikes in the first " + secs(PING_SETTLE) + " (ping settles after joining).");
-    md.push("- **Match type, queue, region, match ID and server ID** come from the replay itself. **Server session** is SnapNet's session id: games on the same server connection share it.");
-    md.push("- **Replay auto-save** is each player's setting as the replay recorded it. In the replays checked, the player who saved the replay had All and the opponent Off, so it hints at who saved it.");
-    md.push("- Not in replays at all: packet loss, rollbacks, input delay and jitter-buffer settings, the server's address and each client's own hitches. The address and the client's warnings come from the game log, which only covers the player's own matches.", "");
+    md.push("Only the field names, enum values and the matching to the log come from the game's code. The rest describes what the values did, not what causes them.", "");
+    md.push("- **Ping** is `RivalsPlayerEntity.Ping` for each player, about once per frame. In one match the replay's value equaled the game log's matchmaking ping in milliseconds; in the replays checked it changed about 1 ms at a time.");
+    md.push("- **Sim time behind frame** is each record's frame minus that player's sim time from the SnapNet snapshot. Its meaning isn't confirmed in the game's code. It usually stays near one value per player, and sometimes stops advancing for some frames, then jumps forward.");
+    md.push("- **Frames where sim time didn't advance** counts frames where the behind value grew by more than 0.75 frames (the sim time didn't move forward with the frame). **Stretches over median + " + LATE + "** are runs where it was more than " + LATE + " frames above that player's median (runs less than 15 frames apart are joined). **Ping rises** are runs more than max(10, 25%) above the median ping.");
+    md.push("- The first " + START + " frames are skipped (the values start with a jump as players join), and ping rises in the first " + secs(PING_SETTLE) + " (ping starts higher after joining).");
+    md.push("- **Match type, queue, region, match ID and server ID** come from the replay itself. **Server session** is SnapNet's session id; in the replays checked, the games of one set had the same id.");
+    md.push("- **Replay auto-save** is each player's setting as the replay recorded it. In the replays checked, the player who saved the replay had All and the opponent Off; whether that always holds wasn't tested.");
+    md.push("- No field was found in replays for packet loss, rollbacks, input delay and jitter-buffer settings, the server's address or each client's own hitches. The address and the client's warnings come from the game log, which only covers the player's own matches.", "");
     return { markdown: md.join("\n"), summary: { players: rep.players, events: rep.events, log } };
   };
 })(typeof window !== "undefined" ? window : globalThis);
