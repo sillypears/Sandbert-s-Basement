@@ -84,6 +84,8 @@
   .support .pop li { padding: 3px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     white-space: nowrap; }
   .support .pop li + li { border-top: 1px solid var(--line); }
+  .support .pop li .pid { color: var(--muted); }
+  .support .pop li ul li { padding: 1px 0 1px 12px; border-top: none; }
   header .file { color: var(--muted); font-size: 12px; overflow: hidden; text-align: center;
     text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
   .clock { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; }
@@ -144,8 +146,11 @@
     text-shadow: 0 0 2px #0f1216, 0 0 2px #0f1216, 0 0 3px #0f1216; }
   .anim { color: var(--muted); font-size: 11px; max-width: 300px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; }
-  #controls { display: flex; gap: 8px; align-items: center; padding: 8px 16px 12px;
-    background: var(--panel); flex-wrap: wrap; }
+  /* two rows: playback (frame back, play, frame forward, speed, playbar), then the toggles */
+  #controls { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px 12px; background: var(--panel); }
+  #controls .playrow { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  #controls .toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+  #play { min-width: 64px; }
   /* scrub bar: custom track/thumb so event ticks line up exactly (thumb 14px) */
   .scrubwrap { position: relative; flex: 1; min-width: 160px; height: 28px; display: flex; align-items: center; }
   #scrub { width: 100%; height: 28px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
@@ -175,9 +180,8 @@
     .btns { width: 100%; grid-template-columns: repeat(9, 1fr); }
     .btns span { min-width: 0; padding: 3px 0; font-size: 9.5px; }
     /* playback buttons on top, the playbar full width below them, then the toggles */
-    #controls { flex-wrap: wrap; row-gap: 6px; }
+    #controls .playrow { flex-wrap: wrap; row-gap: 6px; }
     .scrubwrap { flex-basis: 100%; order: 1; }
-    #controls .toggle { order: 2; }
   }
   @media (max-width: 980px) {
     /* compact header so the game view gets the height: brand + clock, file name,
@@ -272,23 +276,28 @@
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <div id="controls">
-  <button id="play" title="Space or S">Play</button>
+ <div class="playrow">
   <button id="back" title="<- or A (Shift = -10)">&#9664; 1</button>
+  <button id="play" title="Space or S">Play</button>
   <button id="fwd" title="-> or D (Shift = +10)">1 &#9654;</button>
   <select id="speed" title="Playback speed">
     <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
     <option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
   </select>
   <div class="scrubwrap"><input type="range" id="scrub" min="0" max="0" value="0"><div class="ticks" id="ticks"></div></div>
+ </div>
+ <div class="toggles">
   <label class="hint toggle"><input type="checkbox" id="follow" checked> follow camera</label>
   <label class="hint toggle"><input type="checkbox" id="showSil" checked> outlines</label>
   <label class="hint toggle"><input type="checkbox" id="showHurt"> hurtbox</label>
   <label class="hint toggle"><input type="checkbox" id="showEcb"> ECB</label>
   <label class="hint toggle"><input type="checkbox" id="showHit" checked> hitbox</label>
   <label class="hint toggle"><input type="checkbox" id="showDI" checked> DI</label>
+  <label class="hint toggle" title="The game's hit indicators: the crouch-cancel ring, the SDI arrow and the colour flashes on characters (the floorhug flash is one)"><input type="checkbox" id="showInd"> CC / FH</label>
   <label class="hint toggle"><input type="checkbox" id="showAnim" checked> anim names</label>
   <label class="hint toggle" title="Show online names instead of in-game tags (online matches only)"><input type="checkbox" id="showOnline"> online names</label>
   <label class="hint toggle" title="The stage's blast zones"><input type="checkbox" id="showBlast" checked> blast zones</label>
+ </div>
 </div>
 <script src="rivals-replay.js"></script>
 <script src="builds/index.js"></script>
@@ -615,7 +624,7 @@ function draw() {
   }
   // characters: silhouette (from chars/<name>.js), ECB diamond, hitboxes
   const showSil = $("showSil").checked, showEcb = $("showEcb").checked, showHurt = $("showHurt").checked,
-    showHit = $("showHit").checked, showAnim = $("showAnim").checked;
+    showHit = $("showHit").checked, showAnim = $("showAnim").checked, showInd = $("showInd").checked;
   const hitLabels = [];
   R.characters.forEach((c, ci) => {
     const x = c.x[frame], y = c.y[frame];
@@ -646,6 +655,8 @@ function draw() {
         ctx.closePath();
       }
       ctx.fillStyle = col + (minion ? "66" : "d9"); ctx.fill("evenodd");
+      const ov = showInd ? overlayAt(c, frame) : null;     // the game's colour flash
+      if (ov) { ctx.fillStyle = ov; ctx.fill("evenodd"); }
       if (minion) ctx.setLineDash([4 * d, 3 * d]);
       ctx.lineWidth = 1 * d; ctx.strokeStyle = minion ? col : "#0f1216"; ctx.stroke();
       ctx.setLineDash([]);
@@ -657,7 +668,11 @@ function draw() {
       ctx.beginPath();
       pts.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, T.X(p[0]), T.Y(p[1])));
       ctx.closePath();
-      if (!drewSil) { ctx.fillStyle = col + "cc"; ctx.fill(); }
+      if (!drewSil) {
+        ctx.fillStyle = col + "cc"; ctx.fill();
+        const ov = showInd ? overlayAt(c, frame) : null;
+        if (ov) { ctx.fillStyle = ov; ctx.fill(); }
+      }
       ctx.lineWidth = 2 * d; ctx.strokeStyle = drewSil ? "#ffd34f" : col; ctx.stroke();
     }
     if (!drewSil) { // facing chevron only for the plain diamond
@@ -707,10 +722,13 @@ function draw() {
         const win = c.window && c.window[frame] != null && pose && pose.att
           ? "  ·  " + ((pose.att.windows[c.window[frame]] || {}).name || "w" + c.window[frame]) + " " + (c.window_timer[frame] ?? "") : "";
         const ff = fastFalling(c, frame) ? "  ·  fast fall" : "";
-        ctx.fillText(shortAnim(R.animations[a]) + win + hgName + ff, T.X(x), T.Y(y + bot) + 16 * d);
+        const ind = showInd ? indicatorsAt(frame).filter((e) => e.target === c.entity)
+          .map((e) => "  ·  " + INDICATOR_NAMES[e.kind]).filter((t, k, arr) => arr.indexOf(t) === k).join("") : "";
+        ctx.fillText(shortAnim(R.animations[a]) + win + hgName + ff + ind, T.X(x), T.Y(y + bot) + 16 * d);
       }
     }
   });
+  if (showInd) drawIndicators(T, d);
   drawArticles(T, d, hitLabels, showHit, showHurt, showAnim);
   ctx.font = 600 + " " + 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#ffd0d0"; ctx.textAlign = "center";
   for (const [lx2, ly2, t] of hitLabels) ctx.fillText(t, lx2, ly2 + 4 * d);
@@ -822,6 +840,62 @@ function diShift(a0, sx, sy, M) {        // rotation the game applies for a stic
 function maxDI(a0, dup) {
   const v = Math.max(70, Math.min(90, Math.abs(angNorm(270 - a0))));
   return 18 + (6 - (v - 70) * 0.3) + 3 * Math.max(0, Math.min(2, dup || 0));
+}
+// the game's hit indicators (compact hit_indicators / overlays, from its own effects and
+// the Overlays field): drawn where and while the game shows them
+const INDICATOR_NAMES = { crouch_cancel: "crouch cancel", sdi: "SDI" };
+function indicatorsAt(f) {
+  return (R.hit_indicators || []).filter((e) => f >= e.frame && f < e.frame + (e.frames || 30));
+}
+function overlayAt(c, f) {
+  for (const o of R.overlays || []) {
+    if (o.target !== c.entity || f < o.frame || f >= o.frame + (o.frames || 10)) continue;
+    const [r, g, b] = (o.color || [1, 1, 1]).map((v) => Math.round(255 * Math.max(0, Math.min(1, v))));
+    return "rgba(" + r + "," + g + "," + b + "," + (o.alpha ?? 0.5) + ")";
+  }
+  return null;
+}
+function drawIndicators(T, d) {
+  for (const e of indicatorsAt(frame)) {
+    if (e.x == null || e.y == null) continue;
+    const age = frame - e.frame, life = e.frames || 30, fade = Math.max(0.15, 1 - age / life);
+    const cx = T.X(e.x), cy = T.Y(e.y);
+    ctx.save(); ctx.globalAlpha = fade; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    if (e.kind === "crouch_cancel") {
+      // a ring of four arrows around the feet, turning as it fades
+      const rx = Math.max(28 * d, 80 * T.s), ry = rx * 0.35, spin = age * 0.12;
+      for (let k = 0; k < 4; k++) {
+        const a0 = spin + k * Math.PI / 2, a1 = a0 + Math.PI / 2 - 0.45;
+        ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, a0, a1);
+        ctx.strokeStyle = "#0f1216"; ctx.lineWidth = 5 * d; ctx.stroke();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2.5 * d; ctx.stroke();
+        // arrowhead at the end of the arc, along its direction
+        const px = cx + rx * Math.cos(a1), py = cy + ry * Math.sin(a1);
+        const dir = Math.atan2(ry * Math.cos(a1), -rx * Math.sin(a1)), h = 7 * d;
+        ctx.beginPath();
+        ctx.moveTo(px + h * Math.cos(dir), py + h * Math.sin(dir));
+        ctx.lineTo(px + h * Math.cos(dir + 2.4), py + h * Math.sin(dir + 2.4));
+        ctx.lineTo(px + h * Math.cos(dir - 2.4), py + h * Math.sin(dir - 2.4));
+        ctx.closePath(); ctx.fillStyle = "#ffffff"; ctx.fill();
+        ctx.strokeStyle = "#0f1216"; ctx.lineWidth = 1 * d; ctx.stroke();
+      }
+    } else if (e.kind === "sdi") {
+      // an arrow at the game's angle (degrees, 0 = right, 90 = up), centred where it is drawn
+      const ang = (e.angle || 0) * Math.PI / 180, len = Math.max(24 * d, 80 * T.s);
+      const dx = Math.cos(ang) * len / 2, dy = -Math.sin(ang) * len / 2, h = 10 * d;
+      const tx = cx + dx, ty = cy + dy, dir = Math.atan2(dy, dx);
+      ctx.beginPath(); ctx.moveTo(cx - dx, cy - dy); ctx.lineTo(tx, ty);
+      ctx.strokeStyle = "#0f1216"; ctx.lineWidth = 6 * d; ctx.stroke();
+      ctx.strokeStyle = "#7fe3ff"; ctx.lineWidth = 3 * d; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(tx + h * Math.cos(dir), ty + h * Math.sin(dir));
+      ctx.lineTo(tx + h * Math.cos(dir + 2.5), ty + h * Math.sin(dir + 2.5));
+      ctx.lineTo(tx + h * Math.cos(dir - 2.5), ty + h * Math.sin(dir - 2.5));
+      ctx.closePath(); ctx.fillStyle = "#7fe3ff"; ctx.fill();
+      ctx.strokeStyle = "#0f1216"; ctx.lineWidth = 1.5 * d; ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 function drawDI(c, ci, T, d) {
   const ev = (c.hits || []).find((h) => frame >= h.h && frame <= h.end);
@@ -1529,7 +1603,7 @@ $("back").onclick = () => { togglePlay(false); setFrame(frame - 1); };
 $("fwd").onclick = () => { togglePlay(false); setFrame(frame + 1); };
 $("scrub").oninput = (e) => { setFrame(Number(e.target.value)); };
 // overlay toggles (remembered per browser when storage is available)
-for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showAnim", "showOnline", "showBlast"]) {
+for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showInd", "showAnim", "showOnline", "showBlast"]) {
   try { const v = localStorage.getItem("rr." + id); if (v !== null) $(id).checked = v === "1"; } catch (_) {}
   $(id).onchange = () => {
     try { localStorage.setItem("rr." + id, $(id).checked ? "1" : "0"); } catch (_) {}
@@ -1576,19 +1650,28 @@ let busy = false;
   }
   $("title").title = t;
 })();
+// a replay stores only its protocol id; each id lists the game builds known to write it
+function buildInfo(p) { return (RR.buildInfo || {})[p] || { builds: [] }; }
+function buildNums(bs) { return bs.length ? (bs.length > 1 ? "builds " : "build ") + bs.map((b) => b.build).join(", ") : "builds not recorded"; }
 function supportedText() {
-  const labels = (RR.knownBuilds || []).map((p) => (RR.buildLabels || {})[p] || p);
+  const labels = (RR.knownBuilds || []).map((p) => { const i = buildInfo(p); return (i.version || p) + " (" + buildNums(i.builds) + ")"; });
   return labels.length ? labels.join(", ") : "no game versions";
 }
 // "Experimental · supported game versions": the list itself lives in a hover/tap popup
 // so it can grow with every patch without taking space in the header
 (function () {
-  const labels = (RR.knownBuilds || []).map((p) => (RR.buildLabels || {})[p] || p).reverse();
+  const items = (RR.knownBuilds || []).slice().reverse().map((p) => {
+    const i = buildInfo(p);
+    return "<li>" + esc(i.version || "?") + ' <span class="pid">· protocol ' + esc(p.slice(0, 8)) + "</span><ul>" +
+      (i.builds.length ? i.builds.slice().reverse().map((b) => "<li>" + esc(b.build + (b.date ? " · " + b.date : "")) + "</li>").join("")
+        : "<li>builds not recorded</li>") + "</ul></li>";
+  });
   $("support").innerHTML = "<em>Experimental</em> · " +
     '<span class="builds" tabindex="0" aria-describedby="buildsPop">supported game versions' +
-    '<span class="pop" id="buildsPop" role="tooltip"><div class="t">Replays from these game versions can be ' +
-    "opened (the version is shown at the bottom of the game's screen):</div><ul>" +
-    (labels.length ? labels.map((l) => "<li>" + esc(l) + "</li>").join("") : "<li>none yet</li>") +
+    '<span class="pop" id="buildsPop" role="tooltip"><div class="t">Replays from these game builds can be ' +
+    "opened (the build number is at the bottom of the game's screen). A replay stores only a protocol ID, " +
+    "not its build, so a replay from any build that writes one of these IDs opens, listed or not.</div><ul>" +
+    (items.length ? items.join("") : "<li>none yet</li>") +
     "</ul></span></span>";
 })();
 function showMessage(html) {
@@ -1663,7 +1746,7 @@ function addNetLog(file) {
 }
 function openNet() {
   if (!R) return;
-  netRep = RR.netReport(R, { logText: netLog && netLog.text, buildLabel: (RR.buildLabels || {})[R.build],
+  netRep = RR.netReport(R, { logText: netLog && netLog.text, buildInfo: (RR.buildInfo || {})[R.build],
     version: RR.version && RR.version.version });
   const body = $("netbody");
   $("netdl").disabled = !!netRep.error;

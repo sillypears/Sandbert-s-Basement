@@ -823,6 +823,8 @@
   const KILL_EFFECTS = { "Strong Hit Effect": "spark", "Critical Hit Effect": "critical" };
   // other effects exported as per-character events (as timeline.py FX_EVENTS)
   const FX_EVENTS = { "Fastfall": "fast_falls" };
+  // hit indicators the game draws (as timeline.py INDICATORS): crouch-cancel ring, SDI arrow
+  const INDICATORS = { "Crouch Cancel": "crouch_cancel", "SSDI": "sdi" };
   const enumDict = (names) => Object.fromEntries(names.map((n, i) => [String(i), n]).filter(([, n]) => n != null));
 
   function isPlainObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -995,6 +997,15 @@
         // "Critical Hit Effect"
         const fx = plain(v.VfxName);
         if (KILL_EFFECTS[fx] || FX_EVENTS[fx]) kfx.push({ entity: idx, name: fx, host: plain(v.HostEntityIndex) });
+        else if (INDICATORS[fx]) {
+          // where the game draws it, its angle (rotation pitch, degrees) and frames left
+          const sim = e.u16 >= 0;
+          const pos = plain(sim ? v._SimulatedOrSpectatedPosition : v._NeitherSimulatedNorSpectatedPosition);
+          const rot = plain(sim ? v._SimulatedOrSpectatedRotation : v._NeitherSimulatedNorSpectatedRotation);
+          kfx.push({ entity: idx, name: fx, host: plain(v.HostEntityIndex),
+            position: Array.isArray(pos) && pos.length === 3 ? [rnd(pos[0], 1), rnd(pos[2], 1)] : null,
+            angle: Array.isArray(rot) && rot.length ? rnd(rot[0], 1) : null, remaining: plain(v.RemainingFrames) ?? null });
+        }
       } else if ("ArticleData" in v) {
         // articles (projectiles, spawned objects): ArticleData names the ART_* asset
         const pos = plain(e.u16 >= 0 ? v._SimulatedOrSpectatedPosition : v._NeitherSimulatedNorSpectatedPosition);
@@ -1033,6 +1044,7 @@
         // Burnette (as timeline.py): rewind shadow, trail images, shield charges, time power, rewind
         c.afterimage = plain(v.AfterimageData); c.temp_afterimages = plain(v.TempAfterimages);
         c.shield_charges = plain(v.ShieldFieldCharges); c.time_power = plain(v.TimePowerActive);
+        c.overlays = plain(v.Overlays);   // colour flashes on the model (as timeline.py)
         c.rewinding = plain(v.bUsingRewindAttack);
         c.hurt_info = (plain(v.HurtboxInfo) || []).filter(isPlainObj).map((h) => [h.HurtboxBoneName, h.HurtboxState]);
         const ih = plain(v.InputHistory) || {};
@@ -1097,6 +1109,8 @@
     const outArts = [], liveArts = new Map();
     const killEffects = []; let prevFx = new Set();
     const fxEvents = {}; for (const k of Object.values(FX_EVENTS)) fxEvents[k] = [];
+    // hit indicators and colour flashes (as compact.py): one entry each when it appears
+    const hitIndicators = [], overlays = [], prevOvl = new Map();
     // network, per player slot (as compact.py): ping, frames behind, disconnects
     const net = new Map(); let online = false;
     // server and session (as compact.py): server fields as first seen, state change
@@ -1139,6 +1153,11 @@
         const key = e.entity + "|" + e.name; curFx.add(key);
         if (prevFx.has(key)) continue;
         if (FX_EVENTS[e.name]) fxEvents[FX_EVENTS[e.name]].push({ frame: i, target: e.host });
+        else if (INDICATORS[e.name]) {
+          const pos = e.position || [null, null];
+          hitIndicators.push({ frame: i, kind: INDICATORS[e.name], target: e.host, x: pos[0], y: pos[1],
+            angle: e.angle ?? null, frames: Number.isInteger(e.remaining) ? e.remaining + 1 : null });
+        }
         else killEffects.push({ frame: i, kind: KILL_EFFECTS[e.name], target: e.host });
       }
       prevFx = curFx;
@@ -1163,6 +1182,16 @@
         if (cur.hits || a.hits_remaining != null) (cur.hits || (cur.hits = new Array(cur.x.length - 1).fill(null))).push(a.hits_remaining ?? null);
       }
       for (const c of f.characters) {
+        // colour flashes: a new entry, or one whose countdown restarted
+        const ovl = (Array.isArray(c.overlays) ? c.overlays : []).filter(isPlainObj), last = prevOvl.get(c.entity) || [];
+        ovl.forEach((o, j) => {
+          const rem = o.OverlayFramesRemaining, p = j < last.length ? last[j] : null;
+          if (p == null || JSON.stringify(p.OverlayColor) !== JSON.stringify(o.OverlayColor) ||
+              (rem || 0) >= (p.OverlayFramesRemaining || 0))
+            overlays.push({ frame: i, target: c.entity, color: (o.OverlayColor || [0, 0, 0]).map((x) => rnd(x, 3)),
+              alpha: rnd(o.OverlayAlpha, 3), frames: Number.isInteger(rem) ? rem + 1 : (o.OverlayDuration ?? null) });
+        });
+        prevOvl.set(c.entity, ovl);
         if (!chars.has(c.entity)) chars.set(c.entity, { slot: c.slot, character: c.character, entity: c.entity, cols: {} });
         if (c.owner != null && chars.get(c.entity).owner == null) chars.get(c.entity).owner = c.owner;
         const col = chars.get(c.entity).cols;
@@ -1281,6 +1310,7 @@
       format: "rivals2-replay-compact/2", file: fileName, build: prof.protocol, stage: splitAsset(h.stage_skin), frame_count: n,
       tick_rate: prof.tick_rate, input_bits: bits, clock_start_gameplay_frame: CLOCK_START_FRAME,
       gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats, articles: outArts, kill_effects: killEffects, ...fxEvents,
+      hit_indicators: hitIndicators, overlays,
       result,
       network: {
         online, players: [...net.keys()].sort((a, b) => a - b).map((s) => net.get(s)),

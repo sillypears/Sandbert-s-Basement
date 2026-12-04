@@ -1,7 +1,7 @@
 // Network report for a decoded replay (R from RR.decodeReplay / a saved JSON), optionally
 // combined with the game's log file (Rivals2.log). Everything runs in the browser.
 //
-//   RR.netReport(R, { logText, buildLabel, version }) -> { markdown, summary }
+//   RR.netReport(R, { logText, buildInfo, version }) -> { markdown, summary }
 //
 // From the replay (R.network, see rivals_replay/README.md):
 //   ping     RivalsPlayerEntity.Ping per player, per frame (observed: moves about
@@ -223,6 +223,14 @@
     const m = findMatch(lines, R, from, to);
     if (m.error) return m;
     const out = { t0: m.t0, t1: m.t1, levelStage: m.stage, byMatchId: idFound };
+    // the game build that wrote this log (logged once at startup) and the protocol ids it used
+    out.protocols = new Set();
+    for (const l of lines) {
+      let x;
+      if (!out.release && (x = /SentryReleaseName: (Rivals2-Win64-(\d\d-\d\d-\d{4})-\d+-(\d+))/.exec(l.msg)))
+        out.release = { name: x[1], date: x[2], build: +x[3] };
+      else if ((x = /Client protocol ID: (\d+)/.exec(l.msg))) out.protocols.add(BigInt(x[1]).toString(16).padStart(16, "0"));
+    }
     // the online session this match belongs to: the last connection before it, unless
     // the client left online play in between
     let conn = null; const regionOf = {};
@@ -304,7 +312,17 @@
     const M = R.network.match || {}, S = M.server || {}, st = M.states || {};
     const at0 = (k) => (st[k] && st[k].length ? st[k][0][1] : null);
     const okLog = log && !log.error;
-    const rows = [["Replay", R.file || "-"], ["Game version", opts.buildLabel || R.build || "unknown"],
+    const bi = opts.buildInfo || { builds: [] };
+    const known = (bi.builds || []).map((b) => b.build + (b.date ? " (" + b.date + ")" : "")).join(", ");
+    let buildRow;
+    if (okLog && log.release) {
+      buildRow = log.release.build + " (" + log.release.date + ", from the game log)";
+      if (log.protocols.size && !log.protocols.has(R.build)) buildRow += "; this log's protocol ID differs from the replay's";
+    } else buildRow = "not stored in replays" + (known ? "; builds known to use this protocol ID: " + known : "") +
+      (log ? "" : ". Add the game log for the exact build");
+    const rows = [["Replay", R.file || "-"],
+      ["Game version", (bi.version ? bi.version + ", " : "") + "protocol ID " + (R.build || "unknown") + (bi.snapnet ? " (SnapNet " + bi.snapnet + ")" : "")],
+      ["Game build", buildRow],
       ["Stage", String(R.stage || "-").replace(/^.*StageSkin_/, "")], ["Length", n + " frames (" + secs(n) + ")"],
       ["Online", R.network.online ? "yes" : "no (local match)"]];
     if (M.type != null) rows.push(["Match type", named(MATCH_TYPES)(M.type)]);
