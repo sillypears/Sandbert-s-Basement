@@ -731,7 +731,15 @@ function draw() {
   if (showInd) drawIndicators(T, d);
   drawArticles(T, d, hitLabels, showHit, showHurt, showAnim);
   ctx.font = 600 + " " + 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#ffd0d0"; ctx.textAlign = "center";
-  for (const [lx2, ly2, t] of hitLabels) ctx.fillText(t, lx2, ly2 + 4 * d);
+  // labels at the same spot (stacked hitboxes, e.g. a dair's "ground only" / "air only"
+  // pair) are listed one under another, and identical ones once
+  const placed = [];
+  for (const [lx2, ly2, t] of hitLabels) {
+    const near = placed.filter((q) => Math.abs(q[0] - lx2) < 30 * d && Math.abs(q[1] - ly2) < 8 * d);
+    if (near.some((q) => q[2] === t)) continue;
+    placed.push([lx2, ly2, t]);
+    ctx.fillText(t, lx2, ly2 + 4 * d + near.length * 13 * d);
+  }
   if ($("showDI").checked) R.characters.forEach((c, ci) => drawDI(c, ci, T, d));
 }
 // ---------------------------------------------------------------- DI
@@ -1124,7 +1132,7 @@ function activeHitboxes(c, f, pose) {
     const props = pose.att.props[hb.props] || {};
     out.push({ x: p[0], y: p[1], r: hb.radius,
       dmg: props.damage, angle: props.angle, mode: props.mode || null, response: hb.response,
-      rev: !!props.rev, revSpeed: !!props.revSpeed, name: h.name, def: hb });
+      rev: !!props.rev, revSpeed: !!props.revSpeed, ground: hb.ground || null, name: h.name, def: hb });
   }
   return out;
 }
@@ -1205,6 +1213,17 @@ function articleAnim(a, i, owner) {
   const A = ai != null ? pack.anims[a.art + "/" + String(R.animations[ai]).split(".").pop()] : null;
   return { S, A, fi: A ? Math.max(0, Math.min(A.n - 1, Math.round((a.anim_pos[i] || 0) * (A.rate || 60)))) : 0 };
 }
+// How far an article that rotates with its velocity (bRotateWithVelocity) is turned on
+// frame j, in radians from its facing direction (+ = up). The replay's mesh pitch, times
+// facing (checked on Fleet's arrows: a right-facing arrow falling straight down has
+// pitch -90, a left-facing one flying up about -88; it follows the previous frame's
+// velocity); the velocity when the replay has no rotation; 0 when it isn't moving.
+function articleTurn(a, j) {
+  const f = a.facing[j] || 1, m = a.mrot && a.mrot[j];
+  if (m) return f * m[0] * Math.PI / 180;
+  const vx = a.vx[j] ?? 0, vy = a.vy[j] ?? 0;
+  return Math.hypot(vx, vy) > 0.01 ? Math.atan2(vy, f * vx) : 0;
+}
 // world position of an animated-bone hitbox on frame i (null if its pose isn't known)
 function articleBoneHit(a, i, owner, name) {
   if (i < 0 || a.x[i] == null) return null;
@@ -1280,19 +1299,39 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
         const pr = A.props[hb.props] || {};
         // swept like character hitboxes: from last frame's position, except on the first
         // active frame (None: circle, Auto: last frame's, Manual(Permanent): start point)
+        // a root-space offset at frame j, turned with the article when it rotates with its
+        // velocity (A.rotVel)
+        const rootOff = (j, off) => {
+          const f = a.facing[j] || 1, th = A.rotVel ? articleTurn(a, j) : 0;
+          const ox = off[0] * Math.cos(th) - off[1] * Math.sin(th), oy = off[0] * Math.sin(th) + off[1] * Math.cos(th);
+          return [a.x[j] + f * ox, a.y[j] + oy];
+        };
         const at = hb.animated ? (j) => articleBoneHit(a, j, owner, h.name)
-          : (j) => a.x[j] == null ? null : [a.x[j] + (a.facing[j] || 1) * hb.offset[0], a.y[j] + hb.offset[1]];
+          : (j) => a.x[j] == null ? null : rootOff(j, hb.offset);
         const here = at(i);
         if (!here) continue;                          // animated bone with no pose data
-        const startPt = (j) => [a.x[j] + (a.facing[j] || 1) * hb.ioff[0], a.y[j] + hb.ioff[1]];
-        const wasActive = i > 0 && (() => { const pw = A.windows[a.window[i - 1]];
-          return !!(pw && pw.hits.some((q) => q.name === h.name && hitWindowActive(q, a.window_timer[i - 1]))); })();
+        // start point: InitialInterpolationBone (the root unless named) + offset in root space
+        const startPt = (j) => {
+          if (j < 0 || a.x[j] == null) return null;
+          if (!hb.ibone) return rootOff(j, hb.ioff);
+          const p = articleBoneHit(a, j, owner, h.name + "|start");
+          return p ? [p[0] + (a.msx[j] || a.facing[j] || 1) * hb.ioff[0], p[1] + hb.ioff[1]] : null;
+        };
+        const activeAt = (j) => { const pw = j >= 0 ? A.windows[a.window[j]] : null;
+          return !!(pw && pw.hits.some((q) => q.name === h.name && hitWindowActive(q, a.window_timer[j]))); };
+        const wasActive = i > 0 && activeAt(i - 1);
         let from = null;
-        if (hb.interp === "permanent") from = startPt(i);
+        if (hb.interp === "permanent") {
+          // UseCurrentFrameForInterpolation: from the start point now; otherwise from where
+          // it was on the hitbox's first active frame
+          let first = i;
+          if (!hb.icur) while (first > 0 && i - first < 240 && activeAt(first - 1)) first--;
+          from = startPt(first);
+        }
         else if (wasActive || hb.interp === "auto") from = i > 0 ? at(i - 1) : null;
         else if (hb.interp === "manual") from = startPt(i);
         drawHitbox({ r: hb.radius, dmg: pr.damage, angle: pr.angle, mode: pr.mode || null, response: hb.response,
-          rev: !!pr.rev, revSpeed: !!pr.revSpeed },
+          rev: !!pr.rev, revSpeed: !!pr.revSpeed, ground: hb.ground || null },
           here[0], here[1], face, { x, cy: y, vx: a.vx[i], vy: a.vy[i] }, T, d, hitLabels, from);
       }
     }
@@ -1424,8 +1463,10 @@ function drawHitbox(hb, hx, hy, face, host, T, d, hitLabels, from) {
   ctx.fillStyle = st.fill; ctx.fill();
   if (st.dash) ctx.setLineDash([6 * d, 4 * d]);
   ctx.lineWidth = 2 * d; ctx.strokeStyle = st.line; ctx.stroke(); ctx.setLineDash([]);
+  // Groundedness from the game data ("ground only" / "air only"), else nothing
+  const gnd = hb.ground ? " · " + hb.ground : "";
   if (hb.dmg == null) {                     // no on-hit properties: grab / detection
-    if (st.word) hitLabels.push([T.X(hx), T.Y(hy), st.word]);
+    if (st.word) hitLabels.push([T.X(hx), T.Y(hy), st.word + gnd]);
     return;
   }
   let ka = null, angText = "", ring = false;
@@ -1447,7 +1488,7 @@ function drawHitbox(hb, hx, hy, face, host, T, d, hitLabels, from) {
   }
   if (ka != null) drawKbArrow(T.X(hx), T.Y(hy), ka, rad, d);
   if (ring) for (let a = 0; a < 360; a += 45) drawKbArrow(T.X(hx), T.Y(hy), a, rad, d);
-  hitLabels.push([T.X(hx), T.Y(hy), hb.dmg + "%" + angText + (st.word && hb.response !== "Hit" ? " " + st.word : "")]);
+  hitLabels.push([T.X(hx), T.Y(hy), hb.dmg + "%" + angText + (st.word && hb.response !== "Hit" ? " " + st.word : "") + gnd]);
 }
 // is a HitboxWindow entry active at this window frame? LengthInFrames 0 means "until
 // the window ends" (e.g. Absa bair: Sweetspot @0+1, Sour @1+0 in a 4-frame window)
