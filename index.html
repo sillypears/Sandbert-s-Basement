@@ -1189,21 +1189,37 @@ function hitboxSweepFrom(c, f, hb, name) {
 // data from articles.js (ART_* assets): a body circle in the owner's colour, simple
 // hurtbox shapes, and the hitboxes of the article's current window. Positions are the
 // article's root; hitbox/hurtbox offsets are X forward (mirrored by facing), Z up.
-// Hitboxes on animated bones (a few, e.g. Loxodont's lava bursts) are not drawn.
+// Hitboxes on animated bones (Loxodont's lava bursts, Galvan's claw, ...) are placed
+// from the article's animation frame (named points in chars/<owner>.articles.js).
 // An article's outline from its mesh: the frame of the animation it is playing, or for
 // one with no animation the rest pose, rotated in 3D by the replay's mesh rotation and
 // drawn as the hull of its points (Kragg's rock tumbles this way). Placed at the mesh
 // position, mirrored by the mesh's x scale. Returns false if there's no shape.
-function drawArticleShape(a, i, owner, col, T, d) {
-  const pack = RR.chars && RR.chars[(owner.pack || owner.character) + ".articles"];
+// The article's animation on frame i: { S (shape entry), A (animation), fi (its frame) }
+function articleAnim(a, i, owner) {
+  const pack = owner && RR.chars && RR.chars[(owner.pack || owner.character) + ".articles"];
   const S = pack && pack.arts[a.art];
-  if (!S || !a.anim) return false;
+  if (!S || !a.anim) return null;
   let ai = a.anim[i];                                 // FrameStartAnimation lags a frame on changes
   if (i > 0 && a.anim[i + 1] != null && a.anim[i + 1] !== ai && a.anim_pos[i] != null && a.anim_pos[i] <= (a.anim_pos[i - 1] ?? Infinity)) ai = a.anim[i + 1];
+  const A = ai != null ? pack.anims[a.art + "/" + String(R.animations[ai]).split(".").pop()] : null;
+  return { S, A, fi: A ? Math.max(0, Math.min(A.n - 1, Math.round((a.anim_pos[i] || 0) * (A.rate || 60)))) : 0 };
+}
+// world position of an animated-bone hitbox on frame i (null if its pose isn't known)
+function articleBoneHit(a, i, owner, name) {
+  if (i < 0 || a.x[i] == null) return null;
+  const p = articleAnim(a, i, owner), pt = p && p.A && p.A.bones[name] && p.A.bones[name][p.fi];
+  if (!pt) return null;
+  const sx = a.msx[i] || a.facing[i] || 1;
+  return [(a.mx[i] ?? a.x[i]) + sx * pt[0], (a.my[i] ?? a.y[i]) + pt[1]];
+}
+function drawArticleShape(a, i, owner, col, T, d) {
+  const p = articleAnim(a, i, owner);
+  if (!p) return false;
+  const { S, A } = p;
   const ox = a.mx[i] ?? a.x[i], oy = a.my[i] ?? a.y[i], sx = a.msx[i] || 1;
   let loops = null;
-  const A = ai != null ? pack.anims[a.art + "/" + String(R.animations[ai]).split(".").pop()] : null;
-  if (A) loops = A.polys[Math.max(0, Math.min(A.n - 1, Math.round((a.anim_pos[i] || 0) * (A.rate || 60))))];
+  if (A) loops = A.polys[p.fi];
   else if (a.mrot[i] && S.points.length > 2) loops = [hull2d(rotatePoints(S.points, a.mrot[i], sx))];
   else loops = S.rest;
   if (!loops || !loops.length) return false;
@@ -1260,11 +1276,14 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
       if (w && wt != null) for (const h of w.hits) {
         if (!hitWindowActive(h, wt)) continue;
         const hb = A.hitboxes[h.name];
-        if (!hb || hb.animated) continue;
+        if (!hb) continue;
         const pr = A.props[hb.props] || {};
         // swept like character hitboxes: from last frame's position, except on the first
         // active frame (None: circle, Auto: last frame's, Manual(Permanent): start point)
-        const at = (j) => a.x[j] == null ? null : [a.x[j] + (a.facing[j] || 1) * hb.offset[0], a.y[j] + hb.offset[1]];
+        const at = hb.animated ? (j) => articleBoneHit(a, j, owner, h.name)
+          : (j) => a.x[j] == null ? null : [a.x[j] + (a.facing[j] || 1) * hb.offset[0], a.y[j] + hb.offset[1]];
+        const here = at(i);
+        if (!here) continue;                          // animated bone with no pose data
         const startPt = (j) => [a.x[j] + (a.facing[j] || 1) * hb.ioff[0], a.y[j] + hb.ioff[1]];
         const wasActive = i > 0 && (() => { const pw = A.windows[a.window[i - 1]];
           return !!(pw && pw.hits.some((q) => q.name === h.name && hitWindowActive(q, a.window_timer[i - 1]))); })();
@@ -1274,7 +1293,7 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
         else if (hb.interp === "manual") from = startPt(i);
         drawHitbox({ r: hb.radius, dmg: pr.damage, angle: pr.angle, mode: pr.mode || null, response: hb.response,
           rev: !!pr.rev, revSpeed: !!pr.revSpeed },
-          x + face * hb.offset[0], y + hb.offset[1], face, { x, cy: y, vx: a.vx[i], vy: a.vy[i] }, T, d, hitLabels, from);
+          here[0], here[1], face, { x, cy: y, vx: a.vx[i], vy: a.vy[i] }, T, d, hitLabels, from);
       }
     }
     const vx = a.vx[i] ?? 0, vy = a.vy[i] ?? 0, tether = !!(A && A.tether), fast = !tether && Math.hypot(vx, vy) > 6;
