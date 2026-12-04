@@ -1670,7 +1670,14 @@ function openNet() {
   if (netRep.error) { body.innerHTML = "<p>" + esc(netRep.error) + "</p>"; $("netlogstatus").textContent = ""; }
   else {
     const S = netRep.summary, f2 = (x) => (x == null || !isFinite(x) ? "-" : Math.round(x * 100) / 100);
-    let h = "<p class='note'>" + (R.network.online ? "Online match." : "Local match: ping and timing aren't meaningful.") +
+    const M = R.network.match || {}, Sv = M.server || {};
+    const where = [M.type_name && M.type_name !== "none" ? M.type_name[0].toUpperCase() + M.type_name.slice(1) : null,
+      Sv.queue, Sv.region, Sv.match_id ? "match " + Sv.match_id : null].filter(Boolean).join(" · ");
+    const Rs = R.result, plab = (sl) => { const c = (R.characters || []).find((x) => x.slot === sl && x.owner == null); return "P" + (sl + 1) + (c ? " " + String(c.character).replace(/^./, (x) => x.toUpperCase()) : ""); };
+    const resText = !Rs ? "" : !Rs.finished ? "No result: the replay ends before the match finished." :
+      (Rs.winner_slots.length ? Rs.winner_slots.map(plab).join(" and ") + " won" : "No winner recorded") +
+      (Rs.set && Rs.set.wins_required ? " · " + Rs.set.format.replace("bo", "Bo") + " game " + Rs.set.game + ", set " + Rs.players.map((p) => p.set_wins ?? "-").join("–") : "") + ".";
+    let h = (where ? "<p>" + esc(where) + "</p>" : "") + (resText ? "<p>" + esc(resText) + "</p>" : "") + "<p class='note'>" + (R.network.online ? "Online match." : "Local match: ping and timing aren't meaningful.") +
       " Frames: the first " + 30 + " are skipped (joining).</p><div class='tw'><table><tr><th>Player</th><th>Ping (median, max)</th>" +
       "<th>Behind server, frames (median, max)</th><th>Frames with no input progress</th><th>Late inputs</th></tr>";
     for (const p of S.players) h += "<tr><td>" + esc(p.label) + "</td><td>" + f2(p.ping[1]) + " ms, " + f2(p.ping[2]) + " ms</td><td>" +
@@ -1686,7 +1693,7 @@ function openNet() {
     const L = S.log;
     $("netlogstatus").textContent = !netLog ? "No game log added." :
       L.error ? netLog.name + ": " + L.error + "." :
-      netLog.name + ": match found" + (L.server ? ", server " + (L.server.region || L.server.ip) : "") +
+      netLog.name + ": match found" + (L.byMatchId ? " by match ID" : "") + (L.server ? ", server " + L.server.ip + ":" + L.server.port : "") +
         ", " + L.timing.length + " connection/timing warnings.";
   }
   if (!$("netdlg").open) $("netdlg").showModal();

@@ -12,9 +12,14 @@
 //            catches up all at once. That reading is inferred from the data, not from
 //            the game's code.
 //   disconnected  frames where the game flagged the player as disconnected
-// From the log (only the user's own log covers their match):
-//   server address, region, match id, queue; SnapNet's client warnings (hitches,
-//   dropped frames, clock resyncs) and replication warnings during the match.
+//   auto_save     each player's replay auto-save setting
+//   match         header (match type, favorite, title), the SnapNet server session,
+//                 ServerMatchInfo (queue, region, match id, server id, flags), session
+//                 state change points and the server's notifications
+// From the log (only the user's own log covers their match; found by match id):
+//   the server's address and location, the ping to its region before matchmaking;
+//   SnapNet's client warnings (hitches, dropped frames, clock resyncs) and
+//   replication warnings during the match.
 // The log also holds the player's own public IP and account ids: those are never read
 // into the report (only the fields above are taken, and other IPv4 addresses in
 // copied messages are masked).
@@ -25,6 +30,23 @@
   const START = 30;          // first half second: everyone joins with a big jump; skipped
   const LATE = 3;            // frames over a player's normal value counted as late
   const PING_SETTLE = 600;   // ping starts high and settles over ~10 s: no spikes before
+
+  // the game's enums (1.8.0 exe)
+  const ONLINE_STATES = ["None", "Boot", "MatchPrep", "CharacterSelect", "StageSelect", "StageStrikeBanOne",
+    "StageStrikeBanTwo", "Gameplay", "Results", "MatchEnd", "Cancelled", "Forfeited", "RPS", "RPSCleanUp", "RuleChangeVote"];
+  const SESSION_STATES = ["None", "CharacterSelect", "StageSelect", "VersusScreen", "Gameplay", "Results"];
+  const AUTO_SAVE = ["Off", "Local only", "Online only", "All"];
+  const MATCH_TYPES = ["None", "Local", "Online (unranked)", "Ranked"];
+  const named = (t) => (v) => (v == null ? "-" : t[v] != null ? t[v] + " (" + v + ")" : String(v));
+  const yesNo = (v) => (v == null ? "-" : v ? "yes" : "no");
+  // session fields reported when they change during the replay: [key, label, format]
+  const STATE_FIELDS = [["session_state", "Online session state", named(ONLINE_STATES)],
+    ["current_session_state", "Session screen", named(SESSION_STATES)],
+    ["all_connected", "All players connected", yesNo], ["quit_session", "Session quit", yesNo],
+    ["sudden_death", "Sudden death", yesNo], ["overtimes", "Overtimes", String],
+    ["intra_session_state", "Intra-session state", String], ["match_count", "Games played in the set", String],
+    ["tourney", "Tourney mode (sets)", yesNo], ["wins_required", "Wins required", String], ["runback", "Runback", yesNo]];
+  const mmss = (ms) => Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0");
 
   const median = (a) => { const s = a.filter((x) => x != null).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
   const quant = (a, q) => { const s = a.filter((x) => x != null).sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : null; };
@@ -98,13 +120,33 @@
         behind: [base, quant(Ls, 0.99), Math.max(...Ls.filter((x) => x != null))],
         stalls, stallsPerMin: n > START ? stalls / ((n - START) / FPS / 60) : 0,
         lateEvents: late.length, longestLate: longest, pingSpikes: spikes.length,
-        disconnectedFrames: (p.disconnected || []).length });
+        disconnectedFrames: (p.disconnected || []).length, autoSave: p.auto_save });
     }
     const gaps = [];
     const gf = R.gameplay_frame || [];
     for (let i = 1; i < gf.length; i++) if (gf[i] != null && gf[i - 1] != null && gf[i] - gf[i - 1] !== 1) gaps.push({ frame: i, from: gf[i - 1], to: gf[i] });
     for (const g of gaps) events.push({ frame: g.frame, slot: null, kind: "gap",
       text: "Game frame counter jumped from " + g.from + " to " + g.to + " (frames missing from the replay)" });
+    // server and session state (ServerMatchInfo / OnlineSession / GameplaySession)
+    const M = net.match || {}, st = M.states || {};
+    const ev = (frame, kind, text) => events.push({ frame, slot: null, kind, text });
+    for (const [k, label, fmt] of STATE_FIELDS) {
+      const ch = st[k] || [];
+      for (let j = 1; j < ch.length; j++) ev(ch[j][0], "state", label + " changed to " + fmt(ch[j][1]) + " (was " + fmt(ch[j - 1][1]) + ")");
+    }
+    // unusual from the start (an online replay normally starts in Gameplay with everyone connected)
+    const first = (k) => (st[k] && st[k].length ? st[k][0][1] : null);
+    if (net.online) {
+      if (first("session_state") != null && first("session_state") !== 7) ev(0, "state", "Online session state is " + named(ONLINE_STATES)(first("session_state")) + ", not Gameplay");
+      if (first("all_connected") === false) ev(0, "state", "Not all players connected at the start");
+    }
+    if (first("quit_session")) ev(0, "state", "Session marked as quit at the start");
+    if (first("sudden_death")) ev(0, "state", "Sudden death at the start");
+    for (const [f, k, x] of M.server_changes || []) ev(f, "server", "Server info changed: " + k + " = " + JSON.stringify(x));
+    for (const nt of M.notifications || []) if (nt.frame > 0) ev(nt.frame, "notice", "Server notification: " + nt.message);
+    const res = R.result;
+    if (res && res.finished) ev(res.end_frame, "end", "Match ended: " + (res.winner_slots.length ? res.winner_slots.map((s) => playerLabel(R, s)).join(" and ") + " won" : "no winner recorded"));
+    else if (res && n > 0) ev(n - 1, "end", "Replay ends before the match finished (no result recorded)");
     events.sort((a, b) => a.frame - b.frame || (a.slot ?? -1) - (b.slot ?? -1));
     return { players, events, gaps };
   }
@@ -136,15 +178,16 @@
   // find this match in the log: a gameplay level load (T0) followed by its results
   // screen (T1). The replay's file name has the local save time, which is the results
   // screen; the match is ~3 s longer than the replay (loading + intro).
-  function findMatch(lines, R) {
+  function findMatch(lines, R, from, to) {
     const matches = [];
     let t0 = null, stage = null;
     for (const l of lines) {
+      if (l.t < from || l.t > to) continue;
       const tr = /ProcessServerTravel: \/Game\/Maps\/GameplayLevels\/(\S+)/.exec(l.msg);
       if (tr) { t0 = l.t; stage = tr[1]; continue; }
       if (/InitForResultsScreen/.test(l.msg) && t0 != null) { matches.push({ t0, t1: l.t, stage }); t0 = null; }
     }
-    if (!matches.length) return { error: "this log has no finished matches in it" };
+    if (!matches.length) return { error: from > -Infinity ? "this log has the match ID but no finished game for it" : "this log has no finished matches in it" };
     const len = R.frame_count / FPS * 1000, end = fileEndTime(R.file);
     let best = null;
     for (const mt of matches) {
@@ -165,14 +208,29 @@
   function analyseLog(text, R) {
     const lines = parseLog(text);
     if (!lines.length) return { error: "that file doesn't look like a Rivals 2 log (Rivals2.log)" };
-    const m = findMatch(lines, R);
+    // the replay's match id (PlayFab) is logged as "Match Found! Match ID: ...". Every
+    // game of a set shares it, so it narrows the log to that set's games; the game
+    // itself is then picked by time and length.
+    const rid = (((R.network || {}).match || {}).server || {}).match_id || null;
+    let from = -Infinity, to = Infinity, idFound = false;
+    if (rid) {
+      for (const l of lines) {
+        const x = /Match Found! Match ID: ([\w-]+)/.exec(l.msg);
+        if (!x) continue;
+        if (x[1] === rid && !idFound) { from = l.t; idFound = true; }
+        else if (idFound && x[1] !== rid) { to = l.t; break; }
+      }
+      if (!idFound) return { error: "this log doesn't have this match (its match ID isn't in it)" };
+    }
+    const m = findMatch(lines, R, from, to);
     if (m.error) return m;
-    const out = { t0: m.t0, t1: m.t1, levelStage: m.stage };
+    const out = { t0: m.t0, t1: m.t1, levelStage: m.stage, byMatchId: idFound };
     // the online session this match belongs to: the last connection before it, unless
     // the client left online play in between
     let conn = null; const regionOf = {};
     for (const l of lines) {
       if (l.t > m.t0) break;
+      if (l.t < from) continue;
       let x;
       // "<ip>:<port>_<Region>" is logged just before the connection starts
       if ((x = /OnPollMatchUserDataSuccess, ([\d.]+:\d+)_([A-Za-z ]+?)\s*$/.exec(l.msg))) regionOf[x[1]] = x[2];
@@ -245,27 +303,76 @@
     md.push("Made with Sandbert's Space" + (opts.version ? " (v" + opts.version + ")" : "") + " on " + fmtUTC(Date.now()) +
       ". Frame numbers are the viewer's (0 = first frame of the replay); clock is the match timer.", "");
     md.push("## Match", "");
+    const M = R.network.match || {}, S = M.server || {}, st = M.states || {};
+    const at0 = (k) => (st[k] && st[k].length ? st[k][0][1] : null);
+    const okLog = log && !log.error;
     const rows = [["Replay", R.file || "-"], ["Game version", opts.buildLabel || R.build || "unknown"],
       ["Stage", String(R.stage || "-").replace(/^.*StageSkin_/, "")], ["Length", n + " frames (" + secs(n) + ")"],
       ["Online", R.network.online ? "yes" : "no (local match)"]];
-    if (log && !log.error) {
-      rows.push(["Match in log", fmtUTC(log.t0) + " to " + fmtUTC(log.t1)]);
-      if (log.server) {
-        rows.push(["Server", log.server.ip + ":" + log.server.port]);
-        if (log.server.region) rows.push(["Server region", log.server.region + (log.location ? " (" + log.location + ")" : "")]);
-        if (log.regionPing != null) rows.push(["Ping to that region before the match", log.regionPing + " ms (matchmaking test)"]);
-        if (log.matchId) rows.push(["Match ID", log.matchId]);
-        if (log.queue) rows.push(["Queue", log.queue]);
-      } else if (R.network.online) rows.push(["Server", "not found in the log"]);
-    } else if (log && log.error) rows.push(["Game log", "not used: " + log.error]);
-    else rows.push(["Game log", "not added (server, region and the game's own warnings come from it)"]);
+    if (M.type != null) rows.push(["Match type", named(MATCH_TYPES)(M.type)]);
+    if (S.queue) rows.push(["Queue", S.queue + (/^Alt_/.test(S.queue) ? " (Alt_: the client's Alt matchmaking mode)" : /^(Beta|Dev)_/.test(S.queue) ? " (test matchmaking mode)" : "")]);
+    if (S.region || (okLog && log.server && log.server.region)) {
+      const reg = S.region || log.server.region;
+      rows.push(["Server region", reg + (okLog && log.location ? " (" + log.location + ")" : "")]);
+    }
+    if (okLog && log.server) rows.push(["Server address", log.server.ip + ":" + log.server.port + " (from the game log)"]);
+    else if (R.network.online) rows.push(["Server address", log && !log.error ? "not found in the log" : "not in replays; add the game log for it"]);
+    if (okLog && log.regionPing != null) rows.push(["Ping to that region before the match", log.regionPing + " ms (matchmaking test, game log)"]);
+    if (S.match_id) rows.push(["Match ID", S.match_id + (okLog && log.matchId && log.matchId !== S.match_id ? " (the log's nearest match ID differs: " + log.matchId + ")" : "")]);
+    else if (okLog && log.matchId) rows.push(["Match ID", log.matchId + " (from the game log)"]);
+    if (!S.queue && okLog && log.queue) rows.push(["Queue", log.queue + " (from the game log)"]);
+    if (S.server_id) rows.push(["Server ID", S.server_id + (S.vm_id && S.vm_id !== S.server_id ? " (VM " + S.vm_id + ")" : "")]);
+    if (R.network.online) {
+      const kind = [S.ranked ? "ranked" : "unranked", S.lobby ? "lobby" : "matchmaking",
+        S.singles ? "singles" : S.doubles ? "doubles" : S.ffa ? "free for all" : null].filter(Boolean).join(", ");
+      rows.push(["Kind", kind + (S.player_count != null ? ", " + S.player_count + " players" : "") + (S.season != null ? ", season " + S.season : "")]);
+      const flags = [["listen server", S.listen_server], ["fair lag for host", S.fair_lag_for_host], ["backfilling", S.backfilling], ["matchmade crews", S.matchmade_crews]];
+      rows.push(["Server flags", flags.filter((x) => x[1]).map((x) => x[0]).join(", ") || "none set (dedicated server)"]);
+    }
+    if (R.network.online && M.session_id && /[1-9a-f]/.test(M.session_id)) rows.push(["Server session", M.session_id + (M.session_ms ? ", this game ran " + mmss(M.session_ms[0]) + " to " + mmss(M.session_ms[1]) + " into it" : "") + " (games on the same server connection share it)"]);
+    const res = R.result;
+    if (res) {
+      const who = (p) => playerLabel(R, p.slot);
+      if (!res.finished) rows.push(["Result", "none: the replay ends before the match finished (quit, cancelled or disconnected)"]);
+      else {
+        const w = res.players.filter((p) => p.rank === 0), l = res.players.filter((p) => p.rank !== 0);
+        rows.push(["Result", (w.length ? w.map(who).join(" and ") + " won" + (w.length === 1 && w[0].stocks != null ? " with " + w[0].stocks + " stock" + (w[0].stocks === 1 ? "" : "s") + " left" : "") : "no winner recorded") +
+          (l.length ? "; " + l.map((p) => who(p) + (p.rank != null ? " placed " + (p.rank + 1) : "") + (p.defeated_frame != null ? ", out at frame " + p.defeated_frame : "")).join("; ") : "") +
+          " (match ended at frame " + res.end_frame + ")"]);
+      }
+      const set = res.set || {};
+      if (set.format === "off") rows.push(["Set", "none (tourney mode off)"]);
+      else if (set.wins_required) {
+        const score = res.players.map((p) => p.set_wins ?? "-").join("–");
+        rows.push(["Set", set.format.toUpperCase().replace("BO", "Bo") + ", game " + set.game + (at0("runback") ? ", runback" : "") + "; set score after this game " + score +
+          (set.winner_slots && set.winner_slots.length ? " — " + set.winner_slots.map((s2) => playerLabel(R, s2)).join(" and ") + " won the set" : "")]);
+      }
+    } else if (at0("match_count") != null && R.network.online) rows.push(["Set", "game " + (at0("match_count") + 1) + ", first to " + at0("wins_required") + (at0("runback") ? ", runback" : "")]);
+    if (R.network.online) {
+      rows.push(["Session state at start", named(ONLINE_STATES)(at0("session_state")) + ", all players connected: " + yesNo(at0("all_connected"))]);
+    }
+    if (M.favorite) rows.push(["Favorite", "yes"]);
+    if (M.title) rows.push(["Title", M.title]);
+    if (M.description) rows.push(["Description", M.description]);
+    if (okLog) rows.push(["Match in log", fmtUTC(log.t0) + " to " + fmtUTC(log.t1) + (log.byMatchId ? " (found by match ID)" : "")]);
+    else if (log && log.error) rows.push(["Game log", "not used: " + log.error]);
+    else rows.push(["Game log", "not added (the server's address and the game's own warnings come from it)"]);
     md.push(table(["", ""], rows));
 
     md.push("## Players", "");
-    md.push(table(["Player", "Ping min / median / max", "Behind server: median / 99% / max (frames)", "Frames with no input progress", "Late-input events (longest)", "Ping spikes", "Disconnected frames"],
+    md.push(table(["Player", "Ping min / median / max", "Behind server: median / 99% / max (frames)", "Frames with no input progress", "Late-input events (longest)", "Ping spikes", "Disconnected frames", "Replay auto-save"],
       rep.players.map((p) => [p.label, p.ping.map((x) => x == null || !isFinite(x) ? "-" : x + " ms").join(" / "),
         p.behind.map(f2).join(" / "), p.stalls + " (" + f2(p.stallsPerMin) + "/min)",
-        p.lateEvents + (p.lateEvents ? " (" + secs(p.longestLate) + ")" : ""), String(p.pingSpikes), String(p.disconnectedFrames)])));
+        p.lateEvents + (p.lateEvents ? " (" + secs(p.longestLate) + ")" : ""), String(p.pingSpikes), String(p.disconnectedFrames),
+        p.autoSave == null ? "-" : AUTO_SAVE[p.autoSave] || String(p.autoSave)])));
+
+    const notes = M.notifications || [];
+    if (notes.length) {
+      md.push("## Server notifications", "");
+      md.push("Messages the server sent during this server session. The list carries over between games, so the ones at frame 0 can be from earlier games of the set.", "");
+      md.push(table(["Frame", "About", "Message"], notes.map((x) => [x.frame > 0 ? String(x.frame) : "0 (already there)",
+        x.slot != null && x.slot >= 0 ? playerLabel(R, x.slot) : "-", x.message])));
+    }
 
     md.push("## Events in the replay", "");
     if (!rep.events.length) md.push("None found.", "");
@@ -296,7 +403,9 @@
     md.push("- **Behind server** is how many frames each player's time in the replay is behind the match frame. It behaves like input arrival: steady normally, then it stops moving for a few frames and catches up all at once. That reading is inferred from replays, not confirmed in the game's code. It doesn't follow ping (a player at 235 ms sat about 5 frames behind, like players at 40–50 ms): ping is latency, the stops are irregular delivery.");
     md.push("- **Frames with no input progress** counts frames where that player's time didn't move. **Late-input events** are stretches more than " + LATE + " frames above that player's normal value.");
     md.push("- The first " + START + " frames are skipped (everyone joins with a jump), and ping spikes in the first " + secs(PING_SETTLE) + " (ping settles after joining).");
-    md.push("- Not in replays at all: packet loss, rollbacks, the server's address and each client's own hitches. The address and the client's warnings come from the game log, which only covers the player's own matches.", "");
+    md.push("- **Match type, queue, region, match ID and server ID** come from the replay itself. **Server session** is SnapNet's session id: games on the same server connection share it.");
+    md.push("- **Replay auto-save** is each player's setting as the replay recorded it. In the replays checked, the player who saved the replay had All and the opponent Off, so it hints at who saved it.");
+    md.push("- Not in replays at all: packet loss, rollbacks, input delay and jitter-buffer settings, the server's address and each client's own hitches. The address and the client's warnings come from the game log, which only covers the player's own matches.", "");
     return { markdown: md.join("\n"), summary: { players: rep.players, events: rep.events, log } };
   };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -253,12 +253,15 @@
     h.mods = []; for (let i = 0; i < nmods; i++) h.mods.push(fstring("mod id"));
     const np = u8();
     h.stage_skin = fstring("stage skin");
-    need(4, "unk"); p += 4;
-    h.unk_u8 = u8(); h.texts = [ftext("text0"), ftext("text1")];
+    // FRivalsReplayHeaderData: IsFavorite (UE bool as u32), MatchType
+    // (EReplayMatchType: 0 None, 1 Local, 2 Online, 3 Ranked), Title, Description
+    need(4, "is_favorite"); h.is_favorite = (dv.getUint32(p, true) !== 0); p += 4;
+    h.match_type = u8();
+    h.title = ftext("title"); h.description = ftext("description");
     h.players = [];
     for (let i = 0; i < np; i++) {
       h.players.push({ index: i, slot: u8(), character: fstring("character"), skin: fstring("skin"),
-        unk_u8: u8(), respawn_platform: fstring("respawn"), death_effect: fstring("death"), critical_hit: fstring("crit") });
+        color_slot: u8(), respawn_platform: fstring("respawn"), death_effect: fstring("death"), critical_hit: fstring("crit") });
     }
     const chunks = [];
     while (p < data.length) {
@@ -683,7 +686,7 @@
         u16Inh = !!br.bit(); idInh = !!br.bit();
       }
       info.id_inherit = idInh;
-      br.bit(); // flag1
+      br.bit(); // flag1: unchanged since the previous send (see snapshot.py)
       if (ec < 0) br.bit(); // flag4 read only when slot 0xEC < 0
       if (this.flags & 8) br.read(this.cap); else br.bit(); // owners
       br.bit(); // flag 0x10
@@ -932,6 +935,41 @@
     return buildCompact(frames, rpl, prof, fileName, stop, build.enums || {});
   };
 
+  // ServerMatchInfo field -> compact key (as timeline.py SERVER_FIELDS)
+  const SERVER_FIELDS = [["queue", "QueueName"], ["region", "Region"], ["match_id", "MatchID"],
+    ["server_id", "ServerId"], ["vm_id", "VmId"], ["title_id", "TitleId"], ["build_id", "BuildId"],
+    ["player_count", "PlayerCount"], ["season", "SeasonIndex"], ["online", "bIsOnlineMatch"],
+    ["ranked", "bIsRanked"], ["lobby", "bIsLobby"], ["singles", "bIsSingles"], ["doubles", "bIsDoubles"],
+    ["ffa", "bIsFFA"], ["matchmade_crews", "bIsMatchmadeCrews"], ["listen_server", "bIsListenServer"],
+    ["fair_lag_for_host", "bFairLagForHost"], ["backfilling", "bIsBackfilling"]];
+  const MATCH_TYPES = { 0: "none", 1: "local", 2: "online", 3: "ranked" };
+  const bool = (x) => (x == null ? null : !!x);
+  // server / session state from a RivalsGameStateEntity's values (as timeline.py match_info)
+  function matchInfo(v) {
+    const sm = plain(v.ServerMatchInfo) || {}, on = plain(v.OnlineSession) || {}, gs = v.GameplaySession || {};
+    const server = {};
+    for (const [k, f] of SERVER_FIELDS) { const x = sm[f] ?? null; server[k] = f[0] === "b" ? bool(x) : x; }
+    const state = {
+      session_state: on.SessionState ?? null,             // ERivalsOnlineSessionState (7 Gameplay)
+      state_start_frame: on.StateStartFrame ?? null,
+      intra_session_state: on.IntraSessionState ?? null,
+      all_connected: bool(on.bHaveAllPlayersConnected),
+      current_session_state: plain(v.CurrentSessionState) ?? null,   // ERivalsSessionState (4 Gameplay)
+      quit_session: bool(plain(gs.QuitSession)),
+      sudden_death: bool(plain(gs.SuddenDeath)),
+      overtimes: plain(gs.OvertimesTriggered) ?? null,
+      match_count: plain(v.MatchCount) ?? null,
+      tourney: bool(plain(v.TourneyModeEnabled)),          // off keeps WinsRequired at 2
+      wins_required: plain(v.WinsRequired) ?? null,
+      runback: bool(plain(v.bIsRunback)),
+    };
+    const notifications = [];
+    for (const n of plain(v.ServerNotifications) || []) {
+      if (isPlainObj(n)) notifications.push({ id: n.NotificationId ?? null, slot: n.NotificationSenderSlot ?? null, message: n.NotificationMessage ?? null });
+    }
+    return { server, state, notifications };
+  }
+
   function extractFrame(turn, slot, states, prof) {
     const chars = [], players = {}, plats = [], arts = [], kfx = []; let game = {};
     for (const idx of [...states.keys()].sort((a, b) => a - b)) {
@@ -941,10 +979,17 @@
       if (name === "rivalsgamestateentity") {
         const gs = v.GameplaySession || {};
         game = { gameplay_frame: plain(gs.GameplayFrame), time_setting_min: plain(v.TimeSettingInMinutes),
-          session_frame: plain((v.OnlineSession || {}).SessionFrame) };
+          session_frame: plain((v.OnlineSession || {}).SessionFrame), match: matchInfo(v),
+          // result (as timeline.py): PlayerRanks (0 = 1st), the gameplay frame the match ended
+          ranks: (plain(v.PlayerRanks) || []).map((r) => (isPlainObj(r) ? r.Value ?? null : r ?? null)),
+          match_end_frame: plain(gs.MatchEndFrame) ?? null };
       } else if (name === "rivalsplayerentity") {
         players[e.u16] = { name: plain(v.DisplayName), tag: plain(v.PlayerTagName), stocks: plain(v.StocksRemaining),
-          ping: plain(v.Ping), disconnected: plain(v.bIsDisconnected) };     // network (as timeline.py)
+          ping: plain(v.Ping), disconnected: plain(v.bIsDisconnected),       // network (as timeline.py)
+          auto_save: plain(v.ReplayAutoSaveSetting),                          // ERivalsReplayAutoSaveSetting
+          // result: set wins, gameplay frame defeated (int max = not), bMatchVictory per game
+          wins: plain(v.Wins) ?? null, defeated: plain(v.GameplayFrameDefeated) ?? null,
+          history: (plain(v.MatchHistory) || []).filter(isPlainObj).map((m) => m.bMatchVictory ?? null) };
       } else if (name === "rivalsvfxentity") {
         // kill effects (as timeline.py): spark = "Strong Hit Effect", critical screen =
         // "Critical Hit Effect"
@@ -1015,7 +1060,7 @@
     }
     for (const c of chars) { const p = players[c.slot]; if (p) { c.player = p.name; c.tag = p.tag; c.stocks = p.stocks; } }
     out.characters = chars; out.platforms = plats; out.articles = arts; out.kill_fx = kfx;
-    out.session_frame = game.session_frame;
+    out.session_frame = game.session_frame; out.match = game.match;
     // network per player slot (as timeline.py): frames the player's sim time is behind
     // this frame, ping, disconnected
     const net = new Map();
@@ -1028,10 +1073,17 @@
       const s = Number(k);
       if (Number.isInteger(s) && s >= 0) {
         if (!net.has(s)) net.set(s, {});
-        Object.assign(net.get(s), { ping: p.ping, disconnected: p.disconnected });
+        Object.assign(net.get(s), { ping: p.ping, disconnected: p.disconnected, auto_save: p.auto_save });
       }
     }
     out.net = net;
+    out.ranks = game.ranks; out.match_end_frame = game.match_end_frame;
+    const rp = new Map();
+    for (const [k, p] of Object.entries(players)) {
+      const s = Number(k);
+      if (Number.isInteger(s) && s >= 0) rp.set(s, { wins: p.wins, defeated: p.defeated, history: p.history, stocks: p.stocks });
+    }
+    out.result_players = rp;
     return out;
   }
 
@@ -1047,15 +1099,39 @@
     const fxEvents = {}; for (const k of Object.values(FX_EVENTS)) fxEvents[k] = [];
     // network, per player slot (as compact.py): ping, frames behind, disconnects
     const net = new Map(); let online = false;
+    // server and session (as compact.py): server fields as first seen, state change
+    // points [frame, value], notifications with the frame they first appear
+    let server = null, curServer = null; const serverChanges = [], mstates = {}, notes = new Map();
+    // result (as compact.py)
+    const resFirst = new Map(), resLast = new Map(), defeatedAt = new Map(); let endFrame = null;
     frames.forEach((f, i) => {
       gframe.push(f.gameplay_frame ?? null);
       if (f.session_frame != null && f.session_frame !== -1) online = true;
       for (const [s, v] of f.net || []) {
-        if (!net.has(s)) net.set(s, { slot: s, ping: new Array(n).fill(null), behind: new Array(n).fill(null), disconnected: [] });
+        if (!net.has(s)) net.set(s, { slot: s, ping: new Array(n).fill(null), behind: new Array(n).fill(null), disconnected: [], auto_save: null });
         const col = net.get(s);
         col.ping[i] = v.ping ?? null;
         col.behind[i] = rnd(v.behind ?? null, 3);
         if (v.disconnected) col.disconnected.push(i);
+        if (col.auto_save == null) col.auto_save = v.auto_save ?? null;
+      }
+      const m = f.match;
+      if (m) {
+        if (server === null) { server = Object.assign({}, m.server); curServer = Object.assign({}, m.server); }
+        else for (const [k, x] of Object.entries(m.server)) if (x !== curServer[k]) { serverChanges.push([i, k, x]); curServer[k] = x; }
+        for (const [k, x] of Object.entries(m.state)) {
+          const ch = mstates[k] || (mstates[k] = []);
+          if (!ch.length || ch[ch.length - 1][1] !== x) ch.push([i, x]);
+        }
+        for (const nt of m.notifications) if (!notes.has(nt.id)) notes.set(nt.id, Object.assign({}, nt, { frame: i }));
+      }
+      const mef = f.match_end_frame;
+      if (endFrame === null && Number.isInteger(mef) && mef >= 0) endFrame = i;
+      for (const [s, v] of f.result_players || []) {
+        if (!resFirst.has(s)) resFirst.set(s, v);
+        resLast.set(s, v);
+        const d = v.defeated;
+        if (!defeatedAt.has(s) && Number.isInteger(d) && d >= 0 && d < 2147483647) defeatedAt.set(s, i);
       }
       clock.push(f.clock_remaining_s == null ? null : Math.round(f.clock_remaining_s * 100));
       const curFx = new Set();
@@ -1157,6 +1233,39 @@
       if (c.hurt_names) o.hurt_names = c.hurt_names;
       return Object.assign(o, c.cols);
     });
+    // result: PlayerRanks 0 = 1st; `won` is this game's bMatchVictory when the
+    // player's MatchHistory grew during the replay
+    const last = frames.length ? frames[frames.length - 1] : {};
+    const ranks = last.ranks || [];
+    const charSlots = new Set(outChars.map((c) => c.slot));
+    const rplayers = [...resLast.keys()].filter((s) => charSlots.has(s)).sort((a, b) => a - b).map((s) => {
+      const a = resFirst.get(s), b = resLast.get(s);
+      const won = (b.history || []).length > (a.history || []).length ? b.history[b.history.length - 1] : null;
+      const d = b.defeated;
+      const r = s < ranks.length ? ranks[s] : null;
+      return { slot: s, rank: r != null && r >= 0 ? r : null, won: won == null ? null : !!won, stocks: b.stocks ?? null,
+        defeated_frame: defeatedAt.has(s) ? defeatedAt.get(s) : null,
+        defeated_gameplay_frame: Number.isInteger(d) && d >= 0 && d < 2147483647 ? d : null,
+        set_wins_before: a.wins ?? null, set_wins: b.wins ?? null, set_history: (b.history || []).map((x) => !!x) };
+    });
+    // a set only with tourney mode on (Bo3: WinsRequired 2, Bo5: 3)
+    const tourney = mstates.tourney ? mstates.tourney[mstates.tourney.length - 1][1] : null;
+    const winsReq = tourney && mstates.wins_required ? mstates.wins_required[mstates.wins_required.length - 1][1] : null;
+    const result = {
+      finished: endFrame !== null, end_frame: endFrame,
+      end_gameplay_frame: endFrame !== null ? last.match_end_frame ?? null : null,
+      winner_slots: rplayers.filter((p) => p.rank === 0).map((p) => p.slot),
+      players: rplayers,
+      set: {
+        format: tourney === false ? "off" : winsReq ? "bo" + (2 * winsReq - 1) : null,
+        game: winsReq && mstates.match_count ? (mstates.match_count[0][1] || 0) + 1 : null,
+        wins_required: winsReq,
+        winner_slots: rplayers.filter((p) => winsReq && p.set_wins != null && p.set_wins >= winsReq).map((p) => p.slot),
+      },
+    };
+    // online: the header's match type (1 local, 2 online, 3 ranked); SessionFrame
+    // isn't -1 in local sets, only in single local games (as compact.py)
+    if ([1, 2, 3].includes(h.match_type)) online = h.match_type !== 1;
     const outPlats = [...plats.keys()].sort((a, b) => a - b).map((k) => {
       const p = plats.get(k);
       const xs = p.x.filter((v) => v !== null), ys = p.y.filter((v) => v !== null);
@@ -1172,7 +1281,19 @@
       format: "rivals2-replay-compact/2", file: fileName, build: prof.protocol, stage: splitAsset(h.stage_skin), frame_count: n,
       tick_rate: prof.tick_rate, input_bits: bits, clock_start_gameplay_frame: CLOCK_START_FRAME,
       gameplay_frame: gframe, clock_cs: clock, animations: anims, characters: outChars, platforms: outPlats, articles: outArts, kill_effects: killEffects, ...fxEvents,
-      network: { online, players: [...net.keys()].sort((a, b) => a - b).map((s) => net.get(s)) },
+      result,
+      network: {
+        online, players: [...net.keys()].sort((a, b) => a - b).map((s) => net.get(s)),
+        match: {
+          type: h.match_type, type_name: MATCH_TYPES[h.match_type] ?? null,     // EReplayMatchType
+          favorite: h.is_favorite, title: (h.title || {}).text ?? null, description: (h.description || {}).text ?? null,
+          // SnapNet server session: shared by games on the same server connection
+          session_id: rpl.chunks.length ? rpl.chunks[0].session : null, session_ms: [h.start_ms, h.end_ms],
+          color_slots: Object.fromEntries(h.players.map((p) => [String(p.slot), p.color_slot])),
+          server: server || {}, server_changes: serverChanges, states: mstates,
+          notifications: [...notes.keys()].sort((a, b) => (a == null) - (b == null) || a - b).map((k) => notes.get(k)),
+        },
+      },
       decode: { stop, errors: [], decoder: "js" },
     };
   }
