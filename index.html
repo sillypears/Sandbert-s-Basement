@@ -56,7 +56,7 @@
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
   body { display: flex; flex-direction: column; }
-  /* one row: brand | file name (centred in the space between, cut off with "…") | clock + buttons */
+  /* one row: brand | file name (centred in the space between, cut off with "…") | buttons */
   header { display: flex; gap: 12px; align-items: center; padding: 8px 16px;
     border-bottom: 1px solid var(--line); background: var(--panel); }
   header .brand { flex: none; }
@@ -88,8 +88,9 @@
   .support .pop li ul li { padding: 1px 0 1px 12px; border-top: none; }
   header .file { color: var(--muted); font-size: 12px; overflow: hidden; text-align: center;
     text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
-  .clock { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; }
-  .frameinfo { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+  .clock { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; line-height: 1.1; }
+  .frameinfo { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .frameinfo .gf { display: block; }
   .loadbtn, button, select { background: var(--btn); color: var(--text); text-decoration: none;
     border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit;
     cursor: pointer; }
@@ -161,11 +162,71 @@
     text-shadow: 0 0 2px #0f1216, 0 0 2px #0f1216, 0 0 3px #0f1216; }
   .anim { color: var(--muted); font-size: 11px; max-width: 300px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; }
-  /* two rows: playback (frame back, play, frame forward, speed, playbar), then the toggles */
-  #controls { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px 12px; background: var(--panel); }
+  /* match clock + frame counter on the left, beside two rows: playback (frame back, play,
+     frame forward, speed, playbar), then the toggles */
+  #controls { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; padding: 8px 16px 12px; background: var(--panel); }
+  #controls .timebox { grid-row: 1 / span 2; display: flex; flex-direction: column; justify-content: center;
+    min-width: 13ch; padding-right: 14px; border-right: 1px solid var(--line); }
+  #controls .playrow, #controls .toggles { grid-column: 2; }
   #controls .playrow { display: flex; gap: 8px; align-items: center; min-width: 0; }
   #controls .toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
   #play { min-width: 64px; }
+  #optbtn { display: none; }
+  /* help: round "?" pinned to the controls' bottom-right corner (phones: Help in the ☰ menu) */
+  #controls { position: relative; }
+  #controls .toggles { padding-right: 40px; }
+  #helpbtn { position: absolute; right: 16px; bottom: 10px; width: 28px; height: 28px; padding: 0; border-radius: 50%;
+    font-weight: 700; font-size: 15px; line-height: 1; }
+  #helpmenu { display: none; }
+  #helpdlg { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 18px 20px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); line-height: 1.45; }
+  #helpdlg::backdrop { background: rgba(5, 7, 10, 0.7); }
+  #helpdlg h2 { margin: 0 0 6px; font-size: 17px; }
+  #helpdlg h3 { margin: 16px 0 6px; font-size: 13px; color: var(--accent); }
+  #helpdlg p, #helpdlg li { font-size: 13px; }
+  #helpdlg p { margin: 4px 0; }
+  #helpdlg ul { margin: 0; padding-left: 18px; }
+  #helpdlg li { margin: 3px 0; }
+  #helpdlg kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 4px; background: var(--bg); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; text-align: center; }
+  #helpdlg table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  #helpdlg th, #helpdlg td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #helpdlg th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  #helpdlg td:first-child { font-weight: 600; white-space: nowrap; }
+  #helpdlg td:nth-child(2) { white-space: nowrap; }
+  #helpdlg .na { color: var(--muted); }
+  #helpdlg .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; border: 1.5px solid; vertical-align: -1px; margin-right: 3px; }
+  #helpdlg .row { display: flex; justify-content: flex-end; margin-top: 14px; }
+  @media (max-width: 640px) {
+    #helpdlg { padding: 14px 14px; }
+    /* the controls table as one block per action: "Keyboard: …", "Mouse: …", "Touch: …" */
+    #helpdlg thead { display: none; }
+    #helpdlg tr { display: block; padding: 6px 0; border-bottom: 1px solid var(--line); }
+    #helpdlg td, #helpdlg td:nth-child(2) { display: block; padding: 1px 0; border: 0; white-space: normal; }
+    #helpdlg td[data-k]::before { content: attr(data-k) ": "; color: var(--muted); }
+    #helpdlg td.na { display: none; }
+  }
+  /* touch: drag the game view to scrub, tap it to play/pause (handled in script) */
+  canvas#view { touch-action: none; }
+  canvas#view.zoomed { cursor: grab; }
+  canvas#view.grabbing { cursor: grabbing; }
+  /* drawing layer over the game view (✎ button, top left): screen space, wiped when turned off */
+  #ink { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; touch-action: none; }
+  #ink.on { pointer-events: auto; cursor: crosshair; }
+  #inkbtn { position: absolute; top: 8px; left: 8px; z-index: 3; width: 32px; height: 30px; padding: 0; font-size: 16px; opacity: 0.9; }
+  #inkbtn.on { background: var(--accent); color: #111; border-color: var(--accent); opacity: 1; }
+  #drop:not(.hidden) ~ #inkbtn { display: none; }      /* only with a replay loaded */
+  #zoomreset { position: absolute; top: 8px; right: 8px; z-index: 3; padding: 4px 10px; font-size: 12px; opacity: 0.9; }
+  #zoomreset[hidden] { display: none; }
+  /* what a tap on the game view did: "◀ 1" / "1 ▶" at that side, play/pause in the middle */
+  #tapfx { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; pointer-events: none;
+    padding: 8px 14px; border-radius: 10px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 18px;
+    font-weight: 600; opacity: 0; transition: opacity 0.35s; }
+  #tapfx.show { opacity: 1; transition: none; }
+  #controls button { touch-action: manipulation; }
+  /* speed: as wide as the chosen value (field-sizing; browsers without it fall back to the
+     widest option, still with the trimmed padding) */
+  #speed { padding: 5px 2px 5px 6px; field-sizing: content; }
   /* scrub bar: custom track/thumb so event ticks line up exactly (thumb 14px) */
   .scrubwrap { position: relative; flex: 1; min-width: 160px; height: 28px; display: flex; align-items: center; }
   #scrub { width: 100%; height: 28px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
@@ -186,21 +247,45 @@
     border: 1px solid var(--line); border-radius: 4px; z-index: 5; }
   .hint { color: var(--muted); font-size: 11px; }
   @media (max-width: 640px) {
-    /* phone: info + sticks on top, the nine buttons as one full-width row below */
-    .pcard { min-width: 0; width: 100%; flex-wrap: wrap; gap: 6px 10px; padding: 8px 10px; }
-    .pinfo { min-width: 84px; }
-    .pmid { flex: 1; }
-    .pcard canvas { width: 140px; height: 70px; }
-    .anim { max-width: 100%; }
-    .btns { width: 100%; grid-template-columns: repeat(9, 1fr); }
-    .btns span { min-width: 0; padding: 3px 0; font-size: 9.5px; }
+    /* phone: info | sticks | buttons on top, the animation / last DI / resources lines
+       full width below (.pmid's children join the card's grid) */
+    .pcard { min-width: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+      gap: 2px 8px; padding: 8px 8px; }
+    /* the sticks keep one size on every card; a long name is cut off with "…" instead */
+    .pinfo { min-width: 0; grid-row: 1; grid-column: 1; }
+    .pname span, .pchar { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pmid { display: contents; }
+    .pcard canvas { grid-row: 1; grid-column: 2; width: clamp(88px, 26vw, 150px); height: auto; }
+    .btns { grid-row: 1; grid-column: 3; }
+    .btns span { min-width: 28px; padding: 2px 2px; font-size: 9.5px; }
+    .anim { grid-column: 1 / -1; max-width: 100%; }
+    .anim:not(.lastdi):not(.res) { margin-top: 4px; }
     /* playback buttons on top, the playbar full width below them, then the toggles */
     #controls .playrow { flex-wrap: wrap; row-gap: 6px; }
+    /* fit the screen: game view, playback, then the player cards scrolling in their own
+       area, so the game view and the controls are always on screen */
+    body { height: 100dvh; overflow: hidden; }
+    #main { flex: 1 1 auto; min-height: 40dvh; }
+    #stage { min-height: 0; }
+    #controls { order: 1; flex: none; padding: 6px 12px 8px; }
+    #hud { order: 2; flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 6px 12px; }
+    /* the display checkboxes behind the Display button */
+    #optbtn { display: inline-block; margin-left: auto; }
+    #controls .toggles { display: none; padding-right: 0; }
+    #controls.opts .toggles { display: flex; }
+    #helpbtn { display: none; }
+    #helpmenu { display: inline-block; }
+    /* clock + frame counter as one line above the playback row */
+    #controls { grid-template-columns: minmax(0, 1fr); }
+    #controls .playrow, #controls .toggles { grid-column: 1; }
+    #controls .timebox { grid-row: auto; flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 10px;
+      padding-right: 0; border-right: 0; }
+    .frameinfo .gf { display: inline; margin-left: 8px; }
     .scrubwrap { flex-basis: 100%; order: 1; }
   }
   @media (max-width: 980px) {
-    /* compact header so the game view gets the height: brand + clock, file name,
-       frame counter + buttons */
+    /* compact header so the game view gets the height: brand, file name, buttons
+       (right-aligned) */
     header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; }
     header .brand { order: 0; flex: 1 1 auto; gap: 8px; min-width: 0; }
     header .logo { width: 26px; height: 26px; }
@@ -208,15 +293,31 @@
     header h1 { font-size: 14px; }
     header .support { font-size: 10px; }
     header .right { display: contents; }
-    header .clock { order: 1; font-size: 18px; }
     header .file { order: 2; flex-basis: 100%; max-width: 100%; text-align: left; font-size: 11px; }
-    header .frameinfo { order: 3; flex: 1 1 auto; font-size: 11px; }
-    header .frameinfo .gf { display: none; }
     header .right button, header .right .loadbtn { order: 4; padding: 3px 8px; font-size: 12px; }
+    header #save { margin-left: auto; }
   }
   /* header buttons: full labels, short ones on narrow phones so all four fit one row */
   header .sm { display: none; }
   @media (max-width: 520px) { header .lg { display: none; } header .sm { display: inline; } }
+  /* phones: the buttons go in a menu under the ☰ button (full labels there) */
+  #menubtn { display: none; }
+  @media (max-width: 640px) {
+    header { position: relative; }
+    /* ☰ on the brand row after DONATE: the brand shrinks to make room, its "supported game
+       versions" line wrapping if it has to */
+    header .brand { flex: 1 1 0; }
+    header .brand-text { flex: 0 1 auto; }
+    header .support { white-space: normal; }
+    #menubtn { display: block; order: 1; flex: none; padding: 0 10px; font-size: 18px; line-height: 1.3; }
+    header .right { display: none; position: absolute; top: calc(100% - 2px); right: 12px; z-index: 40;
+      flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; min-width: 170px;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+    header.menuopen .right { display: flex; }
+    header .right button, header .right .loadbtn { padding: 7px 10px; font-size: 14px; text-align: left; }
+    header #save { margin-left: 0; }
+    header .right .lg { display: inline; } header .right .sm { display: none; }
+  }
   .logo { width: 32px; height: 32px; flex: none; border-radius: 8px; display: block; }
   .github { width: 24px; height: 24px; flex: none; border-radius: 8px; display: block; }
   #donateBtn { color: rgb(51, 50, 50)};
@@ -230,26 +331,30 @@
     <a href="https://github.com/sillypears/Sandbert-s-Basement/" target="_blank" rel="noopener"><img class="github" alt="Github repo link" role="github" src="images/github.svg"></a>
     <button type="button" id="donateBtn" color="green">DONATE</button>
   </div>
-  <span class="file center" id="fname">no replay loaded</span>
-  <div class="right">
-    <span class="frameinfo" id="frameinfo"></span>
-    <span class="clock" id="clock">-:--.--</span>
+  <span class="file center truncate" id="fname">no replay loaded</span>
+  <button type="button" id="menubtn" aria-label="Menu" aria-expanded="false" aria-controls="hdrmenu">&#9776;</button>
+  <div class="right" id="hdrmenu">
     <button id="save" title="Download the decoded compact JSON" disabled><span class="lg">Save JSON</span><span class="sm">Save</span></button>
     <button id="netbtn" title="Network report: ping and sim time per player, server and match info; add your game log for the server's address and the game's own warnings" disabled><span class="lg">Network</span><span class="sm">Net</span></button>
     <button id="mubbtn" title="Matchup Buddy (matchupbuddy.gg) for this replay's characters, beside the replay (in a new tab on phones)" disabled><span class="lg">Matchup</span><span class="sm">MU</span></button>
     <label class="loadbtn" title="Open a replay file"><span class="lg">Open replay</span><span class="sm">Open</span><input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
     <button id="openlink" title="Open a replay from a web address"><span class="lg">Open link</span><span class="sm">Link</span></button>
+    <button type="button" id="helpmenu">Help</button>
     <a class="loadbtn" href="https://github.com/sillypears/Sandbert-s-Basement/issues/new" target="_blank" rel="noopener" title="Report an issue on GitHub"><span class="lg">Open Issue</span><span class="sm">Issue</span></a>
   </div>
 </header>
 <div id="main">
 <div id="stage">
   <canvas id="view"></canvas>
+  <button type="button" id="zoomreset" hidden title="Back to the normal camera (0)">Reset zoom</button>
+  <div id="tapfx" aria-hidden="true"></div>
   <div id="drop"><div class="box" id="dropbox">Drop a Rivals 2 replay (<b>.rpl</b>) here<br>
     <span class="hint">or a previously saved JSON.<br><br> 
     Replays are decoded in your browser and never uploaded.<br>
     <strong>Windows</strong> Folder: <code>%LOCALAPPDATA%\Rivals2\Saved\Replays</code><br>
     <strong>Linux</strong> Folder: <span title="find ~ -name &quot*.rpl&quot or something">Figure this out on your own :)</span></span></div></div>
+  <canvas id="ink"></canvas>
+  <button type="button" id="inkbtn" aria-pressed="false" title="Draw on the screen (Shift: straight line). Click again to wipe it">&#9998;</button>
 </div>
 <aside id="mub" hidden aria-label="Matchup Buddy">
   <div class="grip" id="mubgrip" title="Drag to resize"></div>
@@ -286,6 +391,75 @@
     It is read in your browser and never uploaded; your own IP and account IDs in it are left out of the report.</p>
   <div class="row"><button type="button" onclick="this.closest('dialog').close()">Close</button><button type="button" id="netdl">Download report (.md)</button></div>
 </dialog>
+<dialog id="helpdlg" aria-labelledby="helpTitle">
+  <h2 id="helpTitle">Controls</h2>
+  <div class="tw"><table>
+    <thead><tr><th></th><th>Keyboard</th><th>Mouse</th><th>Touch</th></tr></thead>
+    <tbody>
+      <tr><td>Play / pause</td><td data-k="Keyboard"><kbd>Space</kbd> or <kbd>S</kbd></td><td data-k="Mouse">Play button</td>
+        <td data-k="Touch">Tap the middle of the game view</td></tr>
+      <tr><td>One frame</td><td data-k="Keyboard"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> or <kbd>A</kbd> <kbd>D</kbd></td>
+        <td data-k="Mouse">&#9664; 1 / 1 &#9654; (hold to repeat), tilt the wheel, or <kbd>Shift</kbd> + scroll (up = forward)</td>
+        <td data-k="Touch">Tap the left or right third of the game view (hold to repeat)</td></tr>
+      <tr><td>Ten frames</td><td data-k="Keyboard"><kbd>Shift</kbd> + <kbd>&larr;</kbd> <kbd>&rarr;</kbd></td><td class="na">&mdash;</td><td class="na">&mdash;</td></tr>
+      <tr><td>Scrub</td><td class="na">&mdash;</td><td data-k="Mouse">Drag the playbar</td>
+        <td data-k="Touch">Drag sideways on the game view (a frame every few pixels), or drag the playbar</td></tr>
+      <tr><td>Zoom</td><td class="na">&mdash;</td><td data-k="Mouse">Scroll on the game view (zooms where the pointer is)</td>
+        <td data-k="Touch">Pinch</td></tr>
+      <tr><td>Move while zoomed</td><td class="na">&mdash;</td><td data-k="Mouse">Drag the game view</td><td data-k="Touch">Two fingers</td></tr>
+      <tr><td>Reset zoom</td><td data-k="Keyboard"><kbd>0</kbd></td><td data-k="Mouse">Reset zoom button, or scroll all the way out</td>
+        <td data-k="Touch">Reset zoom button, or pinch all the way out</td></tr>
+      <tr><td>Draw on screen</td><td class="na">&mdash;</td>
+        <td data-k="Mouse">&#9998; at the top left of the game view, then drag (<kbd>Shift</kbd> for a straight line). Click &#9998; again to wipe it</td>
+        <td data-k="Touch">&#9998;, then draw with a finger. Tap &#9998; again to wipe it</td></tr>
+      <tr><td>This help</td><td data-k="Keyboard"><kbd>?</kbd></td><td data-k="Mouse">The <kbd>?</kbd> button</td><td data-k="Touch">&#9776; menu &rarr; Help</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Playbar</h3>
+  <p>The marks on it: <span class="sw" style="border-color:#e6e9ee"></span>game start,
+    a player's colour for a stock lost, <span class="sw" style="border-color:#ffd34f"></span>gold for a spark
+    (a strong hit that could still be survived). Point at a mark to see what it is; click or tap it to jump there.</p>
+
+  <h3>Display options</h3>
+  <p class="hint">On phones they are behind the <b>Display</b> button. Your choices are remembered in this browser.</p>
+  <ul>
+    <li><b>follow camera</b>: the camera follows the players; off shows the whole stage.</li>
+    <li><b>outlines</b>: the characters' outlines.</li>
+    <li><b>hurtbox</b>: where each character can be hit, coloured by state:
+      <span class="sw" style="border-color:rgba(255,211,79,0.9);background:rgba(255,211,79,0.28)"></span>can be hit,
+      <span class="sw" style="border-color:rgba(79,163,255,0.9);background:rgba(79,163,255,0.22)"></span>intangible,
+      <span class="sw" style="border-color:rgba(95,211,141,0.95);background:rgba(95,211,141,0.25)"></span>invulnerable,
+      <span class="sw" style="border-color:rgba(190,120,255,0.95);background:rgba(190,120,255,0.25)"></span>shielding, parrying or countering,
+      <span class="sw" style="border-color:rgba(160,160,160,0.8);background:rgba(160,160,160,0.2)"></span>other.</li>
+    <li><b>ECB</b>: the diamond the game uses for each character&rsquo;s collision with the stage.</li>
+    <li><b>hitbox</b>: active hitboxes, labelled with the hit's name and details.</li>
+    <li><b>DI</b>: on a hit, the knockback direction, the range DI could move it within, and what the player held.</li>
+    <li><b>CC / FH</b>: the game's hit indicators: the crouch-cancel ring, the SDI arrow and the colour flashes on
+      characters (the floorhug flash is one).</li>
+    <li><b>anim names</b>: the animation and state under each character.</li>
+    <li><b>online names</b>: online names instead of in-game tags (online matches only).</li>
+    <li><b>blast zones</b>: the stage's blast zones.</li>
+  </ul>
+
+  <h3>Player cards</h3>
+  <ul>
+    <li>The two circles are the left stick (L) and the C stick (C).</li>
+    <li>The buttons light up while held, with a gold outline on the frame they were pressed. Point at one for its name;
+      the shield and taunt buttons are split into one part per binding or direction.</li>
+    <li>The coloured dot by a name changes that player's colour.</li>
+  </ul>
+
+  <h3>Top bar</h3>
+  <ul>
+    <li><b>Save JSON</b>: download the decoded replay as a JSON file, which can be opened here again.</li>
+    <li><b>Network</b>: ping and sim-time report for each player; add your game log for more.</li>
+    <li><b>Matchup</b>: Matchup Buddy for these characters, beside the replay (a new tab on phones).</li>
+    <li><b>Open replay</b> / <b>Open link</b>: a .rpl or saved .json from your computer or a web address. You can also drop a file on the page.</li>
+    <li><b>Open Issue</b>: report a problem on GitHub.</li>
+  </ul>
+  <div class="row"><button type="button" onclick="this.closest('dialog').close()">Close</button></div>
+</dialog>
 <dialog id="about" aria-labelledby="aboutTitle">
   <h2 id="aboutTitle">This project was built with help of an LLM</h2>
   <p>The initial research was started by me in IDA Pro (I even have a real license for it!) but I hit a bunch of roadblocks because reverse engineering can be hard.</p>
@@ -305,6 +479,7 @@
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <div id="controls">
+ <div class="timebox"><span class="clock" id="clock">-:--.--</span><span class="frameinfo" id="frameinfo"></span></div>
  <div class="playrow">
   <button id="back" title="<- or A (Shift = -10)">&#9664; 1</button>
   <button id="play" title="Space or S">Play</button>
@@ -313,9 +488,10 @@
     <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
     <option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
   </select>
+  <button type="button" id="optbtn" aria-expanded="false" aria-controls="toggles" title="Display options">Display</button>
   <div class="scrubwrap"><input type="range" id="scrub" min="0" max="0" value="0"><div class="ticks" id="ticks"></div></div>
  </div>
- <div class="toggles">
+ <div class="toggles" id="toggles">
   <label class="hint toggle"><input type="checkbox" id="follow" checked> follow camera</label>
   <label class="hint toggle"><input type="checkbox" id="showSil" checked> outlines</label>
   <label class="hint toggle"><input type="checkbox" id="showHurt"> hurtbox</label>
@@ -327,6 +503,7 @@
   <label class="hint toggle" title="Show online names instead of in-game tags (online matches only)"><input type="checkbox" id="showOnline"> online names</label>
   <label class="hint toggle" title="The stage's blast zones"><input type="checkbox" id="showBlast" checked> blast zones</label>
  </div>
+ <button type="button" id="helpbtn" title="Controls and help (?)" aria-label="Help">?</button>
 </div>
 <script src="rivals-replay.js"></script>
 <script src="builds/index.js"></script>
@@ -446,6 +623,8 @@ function load(doc, name) {
   $("save").disabled = false;
   $("netbtn").disabled = false;
   $("scrub").max = R.frame_count - 1;
+  resetZoom();
+  inkOff();
   computeCamera();
   computeHits();
   buildHud();
@@ -600,9 +779,9 @@ function setFrame(f) {
   frame = Math.max(0, Math.min(R.frame_count - 1, f | 0));
   $("scrub").value = frame;
   $("clock").textContent = fmtClock(R.clock_cs[frame]);
-  // (numbers only, so innerHTML is safe; the GameplayFrame part is hidden on phones)
+  // (numbers only, so innerHTML is safe; GameplayFrame on its own line)
   $("frameinfo").innerHTML = "frame " + frame + " / " + (R.frame_count - 1) +
-    '<span class="gf">   (GameplayFrame ' + (Number.isFinite(R.gameplay_frame[frame]) ? R.gameplay_frame[frame] : "-") + ")</span>";
+    '<span class="gf">GameplayFrame ' + (Number.isFinite(R.gameplay_frame[frame]) ? R.gameplay_frame[frame] : "-") + "</span>";
   draw();
   updateHud();
 }
@@ -614,13 +793,17 @@ function resize() {
   view.width = Math.max(1, r.width * d); view.height = Math.max(1, r.height * d);
   draw();
 }
+// pinch zoom (touch): zoom multiplies the camera's scale, pan moves its centre (world units)
+let zoom = 1, panX = 0, panY = 0;
 function xf() {
   cam = $("follow").checked && camTrack && camTrack[frame] ? camTrack[frame] : camFull;
   const W = view.width, H = view.height, pad = 16 * (window.devicePixelRatio || 1);
-  const s = Math.min((W - 2 * pad) / (cam.maxX - cam.minX), (H - 2 * pad) / (cam.maxY - cam.minY));
-  const ox = W / 2 - s * (cam.minX + cam.maxX) / 2, oy = H / 2 + s * (cam.minY + cam.maxY) / 2;
-  return { s, X: (x) => ox + s * x, Y: (y) => oy - s * y };
+  const base = Math.min((W - 2 * pad) / (cam.maxX - cam.minX), (H - 2 * pad) / (cam.maxY - cam.minY)), s = base * zoom;
+  const cx = (cam.minX + cam.maxX) / 2 + panX, cy = (cam.minY + cam.maxY) / 2 + panY;
+  const ox = W / 2 - s * cx, oy = H / 2 + s * cy;
+  return { s, base, cx: cx - panX, cy: cy - panY, X: (x) => ox + s * x, Y: (y) => oy - s * y };
 }
+function resetZoom() { zoom = 1; panX = panY = 0; $("zoomreset").hidden = true; view.classList.remove("zoomed"); }
 function draw() {
   const W = view.width, H = view.height, d = window.devicePixelRatio || 1;
   ctx.fillStyle = css.getPropertyValue("--bg"); ctx.fillRect(0, 0, W, H);
@@ -1700,8 +1883,132 @@ function togglePlay(on) {
   if (playing && !looping) { looping = true; last = 0; requestAnimationFrame(tick); }
 }
 $("play").onclick = () => togglePlay();
-$("back").onclick = () => { togglePlay(false); setFrame(frame - 1); };
-$("fwd").onclick = () => { togglePlay(false); setFrame(frame + 1); };
+// frame step buttons: click steps once; holding repeats (after 350 ms, ~20 frames/s)
+for (const [id, dir] of [["back", -1], ["fwd", 1]]) {
+  const b = $(id); let hold = 0, held = false;
+  const step = () => { togglePlay(false); setFrame(frame + dir); };
+  const stop = () => { clearTimeout(hold); clearInterval(hold); hold = 0; };
+  b.onpointerdown = (e) => { if (e.button !== 0) return; held = false; stop();
+    hold = setTimeout(() => { held = true; step(); hold = setInterval(step, 50); }, 350); };
+  b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+  b.onclick = () => { if (!held) step(); held = false; };   // keyboard activation lands here too
+  b.oncontextmenu = (e) => e.preventDefault();               // long press on phones
+}
+$("optbtn").onclick = () => {
+  const on = $("controls").classList.toggle("opts");
+  $("optbtn").setAttribute("aria-expanded", on ? "true" : "false");
+};
+// touch / pen on the game view (the mouse keeps the keyboard controls):
+//  - tap the left / right third: back / forward one frame (hold to repeat), middle: play/pause
+//  - drag sideways with one finger: scrub, one frame per 8 px (pauses)
+//  - two fingers: pinch to zoom, move to pan; "Reset zoom" (or pinching back out) undoes it
+// (mouse: see the wheel handler below; 0 on the keyboard resets the zoom)
+(function () {
+  const pts = new Map();          // active touches: id -> {x, y}
+  let p = null, pinch = null, holdT = 0, fxT = 0;
+  const dpr = () => window.devicePixelRatio || 1;
+  const local = (e) => { const r = view.getBoundingClientRect(); return { x: (e.clientX - r.left) * dpr(), y: (e.clientY - r.top) * dpr() }; };
+  const zone = (e) => { const r = view.getBoundingClientRect(), u = (e.clientX - r.left) / r.width; return u < 1 / 3 ? -1 : u > 2 / 3 ? 1 : 0; };
+  function fx(text, side) {
+    const el = $("tapfx"); el.textContent = text;
+    el.style.left = side < 0 ? "12px" : side > 0 ? "auto" : "50%";
+    el.style.right = side > 0 ? "12px" : "auto";
+    el.style.transform = "translateY(-50%)" + (side === 0 ? " translateX(-50%)" : "");
+    el.classList.add("show"); clearTimeout(fxT); fxT = setTimeout(() => el.classList.remove("show"), 250);
+  }
+  const step = (dir) => { togglePlay(false); setFrame(frame + dir); fx(dir < 0 ? "\u25C0 1" : "1 \u25B6", dir); };
+  const stopHold = () => { clearTimeout(holdT); clearInterval(holdT); holdT = 0; };
+  function startPinch() {
+    const [a, b] = [...pts.values()], T = xf();
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    // the world point under the fingers' midpoint stays under it
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: zoom,
+      wx: (m.x - T.X(0)) / T.s, wy: (T.Y(0) - m.y) / T.s };
+  }
+  // mouse (desktop): vertical wheel zooms at the pointer, horizontal wheel (tilt wheel,
+  // Shift + wheel, trackpad sideways) steps frames, drag pans while zoomed in
+  let wacc = 0, drag = null;
+  function zoomAt(m, z) {
+    const T = xf(), wx = (m.x - T.X(0)) / T.s, wy = (T.Y(0) - m.y) / T.s;
+    zoom = Math.min(10, Math.max(1, z));
+    if (zoom <= 1.001) { resetZoom(); return; }
+    const s2 = T.base * zoom;
+    panX = wx - T.cx - (m.x - view.width / 2) / s2;
+    panY = wy - T.cy + (m.y - view.height / 2) / s2;
+    $("zoomreset").hidden = false;
+  }
+  view.addEventListener("wheel", (e) => {
+    if (!R) return;
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1;   // lines / pages -> px
+    let dx = e.deltaX * k, dy = e.deltaY * k;
+    // Shift + wheel: up = forward, down = back (whether or not the browser turned it sideways)
+    if (e.shiftKey) { dx = -(dx || dy); dy = 0; }
+    if (Math.abs(dx) > Math.abs(dy)) {
+      // a wheel notch (big delta) is one frame; small trackpad deltas add up, 30 px a frame
+      if (Math.abs(dx) >= 50) { wacc = 0; togglePlay(false); setFrame(frame + Math.sign(dx)); return; }
+      wacc += dx; const n = Math.trunc(wacc / 30);
+      if (n) { wacc -= n * 30; togglePlay(false); setFrame(frame + n); }
+    } else if (dy) {                  // ~7.5% per wheel notch, never more than 10% per event
+      zoomAt(local(e), zoom * Math.exp(Math.max(-0.1, Math.min(0.1, -dy * 0.0006)))); draw();
+    }
+  }, { passive: false });
+  view.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse") {
+      if (!R || zoom <= 1 || e.button !== 0) return;
+      view.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, px: panX, py: panY };
+      view.classList.add("grabbing"); return;
+    }
+    if (!R) return;
+    view.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, local(e));
+    if (pts.size === 2) { stopHold(); p = null; startPinch(); return; }
+    if (pts.size > 2 || pinch) return;
+    const z = zone(e);
+    p = { id: e.pointerId, x: e.clientX, f: frame, moved: false, zone: z, held: false };
+    if (z) holdT = setTimeout(() => { if (!p) return; p.held = true; step(z); holdT = setInterval(() => step(z), 50); }, 350);
+  });
+  view.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse") view.classList.toggle("zoomed", zoom > 1);
+    if (drag && e.pointerId === drag.id) {
+      const s = xf().s / dpr();       // CSS px per world unit
+      panX = drag.px - (e.clientX - drag.x) / s; panY = drag.py + (e.clientY - drag.y) / s;
+      draw(); return;
+    }
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, local(e));
+    if (pinch && pts.size >= 2) {
+      const [a, b] = [...pts.values()], W = view.width, H = view.height;
+      zoom = Math.min(10, Math.max(1, pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d));
+      const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, T0 = xf(), s2 = T0.base * zoom;
+      panX = pinch.wx - T0.cx - (m.x - W / 2) / s2;
+      panY = pinch.wy - T0.cy + (m.y - H / 2) / s2;
+      $("zoomreset").hidden = false; draw(); return;
+    }
+    if (!p || e.pointerId !== p.id || p.held) return;
+    const dx = e.clientX - p.x;
+    if (!p.moved && Math.abs(dx) < 10) return;
+    if (!p.moved) { p.moved = true; stopHold(); togglePlay(false); }
+    setFrame(p.f + Math.round(dx / 8));
+  });
+  const end = (e) => {
+    if (drag && e.pointerId === drag.id) { drag = null; view.classList.remove("grabbing"); return; }
+    if (!pts.delete(e.pointerId)) return;
+    if (pinch) {
+      if (pts.size < 2) { if (zoom < 1.05) resetZoom(); pinch = null; draw(); }
+      return;                     // the finger left after a pinch does nothing
+    }
+    stopHold();
+    if (p && p.id === e.pointerId && !p.moved && !p.held && e.type === "pointerup") {
+      if (p.zone) step(p.zone); else { togglePlay(); fx(playing ? "\u25B6" : "\u275A\u275A", 0); }
+    }
+    if (p && p.id === e.pointerId) p = null;
+  };
+  view.addEventListener("pointerup", end);
+  view.addEventListener("pointercancel", end);
+  $("zoomreset").onclick = () => { resetZoom(); draw(); };
+})();
 $("scrub").oninput = (e) => { setFrame(Number(e.target.value)); };
 // overlay toggles (remembered per browser when storage is available)
 for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showInd", "showAnim", "showOnline", "showBlast"]) {
@@ -1732,10 +2039,12 @@ document.addEventListener("keyup", (e) => {
   if (!$("about").open) $("about").showModal();
 });
 document.addEventListener("keydown", (e) => {
-  if ($("about").open || $("linkdlg").open) return;
+  if ($("about").open || $("linkdlg").open || $("helpdlg").open) return;
   if (e.target.tagName === "INPUT" && e.target.type !== "range") return;
+  if (e.key === "?" && !document.querySelector("dialog[open]")) { e.preventDefault(); openHelp(); return; }
   if (e.code === "Space" || e.code === "KeyS") { e.preventDefault(); togglePlay(); }
   else if (e.code === "ArrowRight" || e.code === "KeyD") { e.preventDefault(); togglePlay(false); setFrame(frame + (e.shiftKey ? 10 : 1)); }
+  else if ((e.code === "Digit0" || e.code === "Numpad0") && zoom !== 1) { resetZoom(); draw(); }
   else if (e.code === "ArrowLeft" || e.code === "KeyA") { e.preventDefault(); togglePlay(false); setFrame(frame - (e.shiftKey ? 10 : 1)); }
 });
 
@@ -1883,6 +2192,69 @@ function openNet() {
   if (!$("netdlg").open) $("netdlg").showModal();
 }
 $("netbtn").onclick = openNet;
+// ✎ drawing layer: strokes in CSS px over the game view; Shift draws a straight line.
+// Turning it off wipes it. Keys still reach the replay while it is on.
+const ink = $("ink"), inkG = ink.getContext("2d");
+let inkStrokes = [], inkCur = null;
+function inkPaint() {
+  const d = window.devicePixelRatio || 1;
+  inkG.setTransform(1, 0, 0, 1, 0, 0); inkG.clearRect(0, 0, ink.width, ink.height);
+  inkG.setTransform(d, 0, 0, d, 0, 0); inkG.lineCap = inkG.lineJoin = "round";
+  for (const pts of inkStrokes) {
+    inkG.beginPath(); inkG.moveTo(pts[0].x, pts[0].y);
+    if (pts.length === 1) inkG.lineTo(pts[0].x + 0.01, pts[0].y);            // a dot
+    for (let i = 1; i < pts.length - 1; i++)                                  // smoothed through midpoints
+      inkG.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+    if (pts.length > 1) inkG.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+    inkG.strokeStyle = "rgba(0,0,0,0.75)"; inkG.lineWidth = 7; inkG.stroke();
+    inkG.strokeStyle = "#fff"; inkG.lineWidth = 3.5; inkG.stroke();
+  }
+}
+function inkFit() {
+  const r = ink.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  ink.width = Math.max(1, Math.round(r.width * d)); ink.height = Math.max(1, Math.round(r.height * d)); inkPaint();
+}
+function inkOff() {
+  inkStrokes = []; inkCur = null; ink.classList.remove("on");
+  $("inkbtn").classList.remove("on"); $("inkbtn").setAttribute("aria-pressed", "false"); inkPaint();
+}
+new ResizeObserver(inkFit).observe(ink);
+$("inkbtn").onclick = (e) => {
+  if (ink.classList.contains("on")) inkOff();
+  else { ink.classList.add("on"); $("inkbtn").classList.add("on"); $("inkbtn").setAttribute("aria-pressed", "true"); }
+  e.currentTarget.blur();                       // so Space goes back to play/pause
+};
+const inkPt = (e) => { const r = ink.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+ink.addEventListener("pointerdown", (e) => {
+  if (inkCur || (e.pointerType === "mouse" && e.button !== 0)) return;
+  ink.setPointerCapture(e.pointerId);
+  inkCur = { id: e.pointerId, pts: [inkPt(e)] }; inkStrokes.push(inkCur.pts); inkPaint();
+});
+ink.addEventListener("pointermove", (e) => {
+  if (!inkCur || e.pointerId !== inkCur.id) return;
+  const p = inkPt(e), pts = inkCur.pts;
+  if (e.shiftKey) pts.splice(1, pts.length, p);   // straight line from where it started
+  else { const q = pts[pts.length - 1]; if (Math.hypot(p.x - q.x, p.y - q.y) < 1.5) return; pts.push(p); }
+  inkPaint();
+});
+const inkEnd = (e) => { if (inkCur && e.pointerId === inkCur.id) inkCur = null; };
+ink.addEventListener("pointerup", inkEnd);
+ink.addEventListener("pointercancel", inkEnd);
+
+// opens at the top (showModal focuses the Close button at the bottom, scrolling to it)
+function openHelp() { $("helpdlg").showModal(); $("helpdlg").scrollTop = 0; }
+$("helpbtn").onclick = $("helpmenu").onclick = openHelp;
+
+// phone header menu (☰): closes on picking an item, tapping elsewhere or Esc. Closing
+// after the click finishes, so "Open replay" (a label) still opens its file picker.
+function setMenu(open) {
+  document.querySelector("header").classList.toggle("menuopen", open);
+  $("menubtn").setAttribute("aria-expanded", open ? "true" : "false");
+}
+$("menubtn").onclick = (e) => { e.stopPropagation(); setMenu(!document.querySelector("header").classList.contains("menuopen")); };
+$("hdrmenu").addEventListener("click", (e) => { if (e.target.closest("button, .loadbtn")) setTimeout(() => setMenu(false), 0); });
+document.addEventListener("click", (e) => { if (!e.target.closest("#hdrmenu, #menubtn")) setMenu(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") setMenu(false); });
 
 // ---------------------------------------------------------------- Matchup Buddy
 // matchupbuddy.gg/roa2/<your character>/<opponent>: its slugs are the names lowercased
