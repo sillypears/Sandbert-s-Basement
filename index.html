@@ -94,7 +94,22 @@
     border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit;
     cursor: pointer; }
   button:hover, .loadbtn:hover { border-color: var(--muted); }
-  #stage { flex: 1; position: relative; min-height: 240px; }
+  /* game view + the Matchup Buddy panel beside it (below it on narrow screens) */
+  #main { flex: 1; display: flex; min-height: 240px; }
+  #stage { flex: 1; position: relative; min-height: 240px; min-width: 0; }
+  #mub { position: relative; flex: none; width: var(--mubw, 440px); max-width: 70vw; display: flex; flex-direction: column;
+    border-left: 1px solid var(--line); background: var(--panel); }
+  #mub[hidden] { display: none; }
+  #mub .bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
+  #mub .bar b { white-space: nowrap; }
+  #mub .bar select { flex: 1 1 auto; min-width: 0; padding: 3px 6px; font-size: 12px; }
+  #mub .bar a, #mub .bar button { flex: none; padding: 3px 8px; font-size: 12px; }
+  #mub iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+  /* drag the left edge to resize; the cover keeps the drag from being lost to the frame */
+  #mub .grip { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 2; }
+  #mub.dragging iframe { pointer-events: none; }
+  /* phones: no panel, the Matchup button opens the site in a new tab instead */
+  @media (max-width: 760px) { #mub { display: none !important; } }
   canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #drop { position: absolute; inset: 0; display: flex; align-items: center;
     justify-content: center; color: var(--muted); text-align: center; padding: 16px; }
@@ -221,11 +236,13 @@
     <span class="clock" id="clock">-:--.--</span>
     <button id="save" title="Download the decoded compact JSON" disabled><span class="lg">Save JSON</span><span class="sm">Save</span></button>
     <button id="netbtn" title="Network report: ping and sim time per player, server and match info; add your game log for the server's address and the game's own warnings" disabled><span class="lg">Network</span><span class="sm">Net</span></button>
+    <button id="mubbtn" title="Matchup Buddy (matchupbuddy.gg) for this replay's characters, beside the replay (in a new tab on phones)" disabled><span class="lg">Matchup</span><span class="sm">MU</span></button>
     <label class="loadbtn" title="Open a replay file"><span class="lg">Open replay</span><span class="sm">Open</span><input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
     <button id="openlink" title="Open a replay from a web address"><span class="lg">Open link</span><span class="sm">Link</span></button>
     <a class="loadbtn" href="https://github.com/sillypears/Sandbert-s-Basement/issues/new" target="_blank" rel="noopener" title="Report an issue on GitHub"><span class="lg">Open Issue</span><span class="sm">Issue</span></a>
   </div>
 </header>
+<div id="main">
 <div id="stage">
   <canvas id="view"></canvas>
   <div id="drop"><div class="box" id="dropbox">Drop a Rivals 2 replay (<b>.rpl</b>) here<br>
@@ -233,6 +250,17 @@
     Replays are decoded in your browser and never uploaded.<br>
     <strong>Windows</strong> Folder: <code>%LOCALAPPDATA%\Rivals2\Saved\Replays</code><br>
     <strong>Linux</strong> Folder: <span title="find ~ -name &quot*.rpl&quot or something">Figure this out on your own :)</span></span></div></div>
+</div>
+<aside id="mub" hidden aria-label="Matchup Buddy">
+  <div class="grip" id="mubgrip" title="Drag to resize"></div>
+  <div class="bar">
+    <b>Matchup Buddy</b>
+    <select id="mubpair" title="Whose options: the first character is yours"></select>
+    <a class="loadbtn" id="mubtab" href="https://matchupbuddy.gg/roa2" target="_blank" rel="noopener" title="Open this matchup in a new tab">&#8599;</a>
+    <button type="button" id="mubclose" title="Close">&#10005;</button>
+  </div>
+  <iframe id="mubframe" title="Matchup Buddy" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"></iframe>
+</aside>
 </div>
 <div id="hud"></div>
 <dialog id="linkdlg" aria-labelledby="linkTitle">
@@ -273,6 +301,7 @@
   <p>If you feel the need to part with money tho, find a cause you care about,<br>give the money you'd give to that instead.</p>
   <p>Don't even tell anyone you did it.</p>
   <p>You eventually learn you can just do things.</p>
+  <p><strong>OR donate to the other people who make cool shit for the game!</strong></p>
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <div id="controls">
@@ -423,6 +452,7 @@ function load(doc, name) {
   buildTicks();
   // every match intro is 120 frames: open at the last intro frame
   setFrame(Math.min(INTRO_FRAMES - 1, R.frame_count - 1));
+  mubSetup();
   for (const p of new Set(R.characters.map((c) => c.pack))) RR.loadChar(p).then(() => draw());
   if (R.articles && R.articles.length) {
     RR.loadArticles().then(() => draw());
@@ -1788,7 +1818,7 @@ async function openReplay(name, getBuffer) {
         "<br><span class='hint'>Currently supported: Rivals 2 " + esc(supportedText()) + ".</span>"
       : "<b>Could not decode this replay</b><br>" + esc(e.message)) + info +
       "<br><br><span class='hint'>Drop another replay to try again.</span>");
-    R = null; draw(); $("hud").innerHTML = ""; $("save").disabled = true; $("netbtn").disabled = true;
+    R = null; draw(); $("hud").innerHTML = ""; $("save").disabled = true; $("netbtn").disabled = true; mubSetup();
   } finally { busy = false; }
 }
 $("save").onclick = () => {
@@ -1853,6 +1883,67 @@ function openNet() {
   if (!$("netdlg").open) $("netdlg").showModal();
 }
 $("netbtn").onclick = openNet;
+
+// ---------------------------------------------------------------- Matchup Buddy
+// matchupbuddy.gg/roa2/<your character>/<opponent>: its slugs are the names lowercased
+// with "-" between words (its characters.json + route code); our pack names drop the space.
+const MUB = "https://matchupbuddy.gg/roa2";
+const mubSlug = (ch) => ({ lareina: "la-reina" })[ch] || String(ch).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+let mubPairs = [];
+function mubStore(k, v) { try { v == null ? localStorage.removeItem("rr.mub." + k) : localStorage.setItem("rr.mub." + k, v); } catch (_) {} }
+function mubGet(k) { try { return localStorage.getItem("rr.mub." + k); } catch (_) { return null; } }
+// both orders of every two players (doubles: every pairing), P1's view first
+function mubSetup() {
+  const ps = R ? R.characters.filter((c) => c.owner == null).sort((a, b) => a.slot - b.slot) : [];
+  const name = (c) => "P" + (c.slot + 1) + " " + String(c.character).replace(/^./, (x) => x.toUpperCase()).replace(/^Lareina$/, "La Reina");
+  const prev = mubPairs[$("mubpair").selectedIndex];
+  mubPairs = [];
+  for (const a of ps) for (const b of ps) if (a !== b) {
+    const path = mubSlug(a.character) + "/" + mubSlug(b.character);
+    mubPairs.push({ label: name(a) + " vs " + name(b), path, slots: a.slot + "," + b.slot });
+  }
+  $("mubpair").innerHTML = mubPairs.map((p) => "<option>" + esc(p.label) + "</option>").join("");
+  // keep the same players' view across replays of a set
+  const keep = prev && mubPairs.findIndex((p) => p.slots === prev.slots);
+  $("mubpair").selectedIndex = keep >= 0 ? keep : 0;
+  $("mubbtn").disabled = !mubPairs.length;
+  if (!mubPairs.length) $("mub").hidden = true;
+  else if (mubGet("open") === "1" && !mubPhone()) mubShow(true);
+}
+function mubShow(open) {
+  const was = !$("mub").hidden;
+  $("mub").hidden = !open;
+  mubStore("open", open ? "1" : null);
+  if (open) {
+    const p = mubPairs[$("mubpair").selectedIndex] || mubPairs[0], url = MUB + "/" + p.path;
+    $("mubtab").href = url;
+    // only (re)load when the matchup changed, so the options picked in it stay
+    if ($("mubframe").dataset.path !== p.path) { $("mubframe").dataset.path = p.path; $("mubframe").src = url; }
+  }
+  if (was !== open) resize();
+}
+// phones (same width as the CSS rule that hides the panel): open the site in a new tab
+const mubPhone = () => window.matchMedia("(max-width: 760px)").matches;
+$("mubbtn").onclick = () => {
+  if (!mubPhone()) return mubShow($("mub").hidden);
+  const p = mubPairs[$("mubpair").selectedIndex] || mubPairs[0];
+  if (p) window.open(MUB + "/" + p.path, "_blank", "noopener");
+};
+$("mubclose").onclick = () => mubShow(false);
+$("mubpair").onchange = () => { mubShow(true); $("mubpair").blur(); };
+(function () {   // panel width: saved per browser, dragged from the left edge
+  const w = Number(mubGet("w"));
+  if (w >= 280) document.documentElement.style.setProperty("--mubw", w + "px");
+  const grip = $("mubgrip"), mub = $("mub");
+  grip.onpointerdown = (e) => {
+    e.preventDefault(); grip.setPointerCapture(e.pointerId); mub.classList.add("dragging");
+    const right = mub.getBoundingClientRect().right;
+    grip.onpointermove = (m) => { const nw = Math.round(Math.min(window.innerWidth * 0.7, Math.max(280, right - m.clientX)));
+      document.documentElement.style.setProperty("--mubw", nw + "px"); resize(); };
+    grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = grip.onpointerup = grip.onpointercancel = null;
+      mub.classList.remove("dragging"); mubStore("w", parseInt(getComputedStyle(document.documentElement).getPropertyValue("--mubw")) || null); };
+  };
+})();
 $("netlog").onchange = (e) => { if (e.target.files[0]) addNetLog(e.target.files[0]); e.target.value = ""; };
 $("netdl").onclick = () => {
   if (!netRep || netRep.error) return;
