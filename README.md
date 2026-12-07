@@ -1,3 +1,5 @@
+[![pages-build-deployment](https://github.com/sillypears/Sandbert-s-Basement/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/sillypears/Sandbert-s-Basement/actions/workflows/pages/pages-build-deployment)
+
 # Sandbert's Space
 
 A companion tool to review replays for Rivals of Aether 2. The site allows for frame by frame deconstructing of replay files (in known formats) to show how and what was happening at the time during each game. 
