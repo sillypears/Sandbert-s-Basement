@@ -25,7 +25,8 @@ At the moment it only works on the following versions of the game (I believe I'l
 * Kill spark recognition (Spark on kill)
 * Purple screen (Critical hit) [doesn't do something funny yet]
 * Article/Projectile parry ownership changes
-
+* Fastfall indicator
+* CC/FH indicator
 
 ## TODO
 
