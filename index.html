@@ -839,15 +839,17 @@ function draw() {
   const showSil = $("showSil").checked, showEcb = $("showEcb").checked, showHurt = $("showHurt").checked,
     showHit = $("showHit").checked, showAnim = $("showAnim").checked, showInd = $("showInd").checked;
   const hitLabels = [];
+  // Drawn in layers, not one character at a time: bodies, then hurtboxes, then (after
+  // the articles) hitboxes, then labels, so a hitbox is never covered by the other
+  // character. Within the body layer, whoever is attacking on this frame is drawn in
+  // front (an active hitbox ranks above startup/endlag); ties keep slot order.
+  const vis = [];
   R.characters.forEach((c, ci) => {
     const x = c.x[frame], y = c.y[frame];
     if (x == null) return;
     const col = slotColor(c.slot);
     if (showSil && (c.afterimage || c.trails)) drawAfterimages(c, col, T, d, showAnim);
     const minion = !!c.ownerChar;
-    const bot = c.ecb_bottom[frame] ?? 0, top = c.ecb_top[frame] ?? 180;
-    const lx = c.ecb_left_x[frame] ?? -60, ly = c.ecb_left_y[frame] ?? 70;
-    const w = c.ecb_width[frame] ?? 120;
     const sx = T.X(x), sy = T.Y(y);
     if (sx < 0 || sx > W || sy < 0 || sy > H) { // off-screen indicator
       if (minion) return;
@@ -855,8 +857,16 @@ function draw() {
       ctx.beginPath(); ctx.arc(ex, ey, 9 * d, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
       return;
     }
-    const face = c.facing[frame] || 1;
     const pose = animFrame(c, frame);       // {A, fi, att} or null
+    const hits = pose && pose.att ? activeHitboxes(c, frame, pose) : [];
+    vis.push({ c, ci, x, y, col, minion, pose, hits, k: vis.length,
+      rank: !pose || !pose.att ? 0 : hits.length ? 2 : 1, face: c.facing[frame] || 1,
+      bot: c.ecb_bottom[frame] ?? 0, top: c.ecb_top[frame] ?? 180,
+      lx: c.ecb_left_x[frame] ?? -60, ly: c.ecb_left_y[frame] ?? 70, w: c.ecb_width[frame] ?? 120 });
+  });
+  vis.sort((a, b) => a.rank - b.rank || a.k - b.k);
+  for (const v of vis) {                    // bodies
+    const { c, x, y, col, minion, pose, face, bot, top, lx, ly, w } = v;
     let drewSil = false;
     if (showSil && pose) {
       ctx.beginPath();
@@ -875,7 +885,7 @@ function draw() {
       ctx.setLineDash([]);
       drewSil = true;
     }
-    if (showHurt && pose && pose.A.hurt) drawHurtboxes(c, frame, pose, x, y, face, T, d);
+    v.drewSil = drewSil;
     if (showEcb || !drewSil) {
       const pts = [[x, y + bot], [x + lx + w, y + ly], [x, y + top], [x + lx, y + ly]];
       ctx.beginPath();
@@ -895,12 +905,19 @@ function draw() {
       ctx.lineTo(T.X(tip), T.Y(cy)); ctx.lineTo(T.X(x + face * (w / 2 + 8)), T.Y(cy - 22));
       ctx.strokeStyle = col; ctx.lineWidth = 3 * d; ctx.stroke();
     }
-    if (showHit && pose && pose.att) {
-      const host = { x, cy: y + ((c.ecb_bottom[frame] ?? 0) + (c.ecb_top[frame] ?? 180)) / 2,
-        vx: c.vx ? c.vx[frame] : null, vy: c.vy ? c.vy[frame] : null };
-      for (const hb of activeHitboxes(c, frame, pose))
-        drawHitbox(hb, x + face * hb.x, y + hb.y, face, host, T, d, hitLabels, hitboxSweepFrom(c, frame, hb.def, hb.name));
-    }
+  }
+  if (showHurt) for (const { c, x, y, pose, face } of vis)          // hurtboxes
+    if (pose && pose.A.hurt) drawHurtboxes(c, frame, pose, x, y, face, T, d);
+  if (showInd) drawIndicators(T, d);
+  drawArticles(T, d, hitLabels, showHit, showHurt, showAnim);
+  if (showHit) for (const { c, x, y, face, hits } of vis) {          // hitboxes
+    if (!hits.length) continue;
+    const host = { x, cy: y + ((c.ecb_bottom[frame] ?? 0) + (c.ecb_top[frame] ?? 180)) / 2,
+      vx: c.vx ? c.vx[frame] : null, vy: c.vy ? c.vy[frame] : null };
+    for (const hb of hits)
+      drawHitbox(hb, x + face * hb.x, y + hb.y, face, host, T, d, hitLabels, hitboxSweepFrom(c, frame, hb.def, hb.name));
+  }
+  for (const { c, x, y, col, minion, pose, drewSil, top, bot } of vis) {   // labels
     // fast-fall spark: a four-point star at the character's centre for 10 frames
     const ffAge = fastFallSparkAge(c, frame);
     if (ffAge != null) {
@@ -940,9 +957,7 @@ function draw() {
         ctx.fillText(shortAnim(R.animations[a]) + win + hgName + ff + ind, T.X(x), T.Y(y + bot) + 16 * d);
       }
     }
-  });
-  if (showInd) drawIndicators(T, d);
-  drawArticles(T, d, hitLabels, showHit, showHurt, showAnim);
+  }
   ctx.font = 600 + " " + 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#ffd0d0"; ctx.textAlign = "center";
   // labels at the same spot (stacked hitboxes, e.g. a dair's "ground only" / "air only"
   // pair) are listed one under another, and identical ones once
