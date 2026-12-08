@@ -118,6 +118,38 @@
   #drop .box { border: 2px dashed var(--line); border-radius: 12px; padding: 32px 40px; }
   #hud { display: flex; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--line);
     background: var(--panel); flex-wrap: wrap; justify-content: center; }
+  /* move list: a drawer over the left of the game view, opened by the Moves button at the
+     left of the card row (room is kept on both sides so the cards stay centred) */
+  #hud { position: relative; }
+  #hud.hasmoves { padding-left: 104px; padding-right: 104px; }
+  #movesbtn { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); }
+  #movesbtn[aria-pressed="true"] { background: var(--btn-on); color: var(--bg); }
+  #main { position: relative; }
+  #moves { position: absolute; left: 0; top: 0; bottom: 0; z-index: 30; width: min(360px, 92vw);
+    display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line);
+    box-shadow: 8px 0 24px rgba(0, 0, 0, 0.35); transform: translateX(-102%); visibility: hidden;
+    transition: transform 0.18s ease, visibility 0s linear 0.18s; }
+  #moves.open { transform: none; visibility: visible; transition: transform 0.18s ease; }
+  #moves .bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  #moves .chars { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
+  #moves .chars button { padding: 3px 8px; font-size: 12px; }
+  #moves .chars button.on { box-shadow: inset 0 0 0 2px currentColor; }
+  #moves .list { flex: 1; overflow-y: auto; padding: 0 0 8px; font-size: 13px; }
+  #moves .sum { padding: 8px 12px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
+  #moves .row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 12px; margin: 0;
+    background: none; border: 0; border-radius: 0; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+  #moves .row:hover { background: var(--btn); }
+  #moves .row.cur { background: var(--btn); box-shadow: inset 3px 0 0 var(--accent); }
+  #moves .row .n { margin-left: auto; font-variant-numeric: tabular-nums; }
+  #moves .row .pc, #moves .row .k { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #moves .row .k { min-width: 2.2em; }
+  #moves .row.back { color: var(--muted); border-bottom: 1px solid var(--line); }
+  #moves .hit { color: #5fd38d; }
+  #moves .whiff { color: var(--muted); }
+  @media (max-width: 640px) {
+    #hud.hasmoves { padding-left: 12px; padding-right: 12px; }
+    #movesbtn { position: static; transform: none; }
+  }
   .pcard { display: flex; gap: 12px; align-items: center; padding: 8px 12px;
     border: 1px solid var(--line); border-radius: 10px; min-width: 300px; }
   .pinfo { min-width: 104px; }
@@ -216,6 +248,17 @@
   #inkbtn { position: absolute; top: 8px; left: 8px; z-index: 3; width: 32px; height: 30px; padding: 0; font-size: 16px; opacity: 0.9; }
   #inkbtn.on { background: var(--accent); color: #111; border-color: var(--accent); opacity: 1; }
   #drop:not(.hidden) ~ #inkbtn { display: none; }      /* only with a replay loaded */
+  /* highlighter: the same drawing layer, wide see-through strokes */
+  #hlbtn { position: absolute; top: 44px; left: 8px; z-index: 3; width: 32px; height: 30px; padding: 0; opacity: 0.9;
+    display: flex; align-items: center; justify-content: center; }
+  #hlbtn svg { width: 18px; height: 18px; }
+  #hlbtn .bar { stroke: var(--accent); stroke-opacity: 0.8; }
+  #hlbtn.on .bar { stroke: #111; stroke-opacity: 0.5; }
+  #hlbtn.on { background: var(--accent); color: #111; border-color: var(--accent); opacity: 1; }
+  #drop:not(.hidden) ~ #hlbtn { display: none; }
+  /* undo the last stroke: only while there is one */
+  #inkundo { position: absolute; top: 80px; left: 8px; z-index: 3; width: 32px; height: 30px; padding: 0; font-size: 16px; opacity: 0.9; }
+  #inkundo[hidden], #drop:not(.hidden) ~ #inkundo { display: none; }
   #zoomreset { position: absolute; top: 8px; right: 8px; z-index: 3; padding: 4px 10px; font-size: 12px; opacity: 0.9; }
   #zoomreset[hidden] { display: none; }
   /* what a tap on the game view did: "◀ 1" / "1 ▶" at that side, play/pause in the middle */
@@ -344,6 +387,11 @@
   </div>
 </header>
 <div id="main">
+<aside id="moves" aria-label="Moves" aria-hidden="true">
+  <div class="bar"><b>Moves</b><div class="chars" id="movechars"></div>
+    <button type="button" id="movesclose" title="Close (M)">&#10005;</button></div>
+  <div class="list" id="movelist"></div>
+</aside>
 <div id="stage">
   <canvas id="view"></canvas>
   <button type="button" id="zoomreset" hidden title="Back to the normal camera (0)">Reset zoom</button>
@@ -355,6 +403,10 @@
     <strong>Linux</strong> Folder: <span title="find ~ -name &quot*.rpl&quot or something">Figure this out on your own :)</span></span></div></div>
   <canvas id="ink"></canvas>
   <button type="button" id="inkbtn" aria-pressed="false" title="Draw on the screen (Shift: straight line). Click again to wipe it">&#9998;</button>
+  <button type="button" id="hlbtn" aria-pressed="false" aria-label="Highlighter" title="Highlighter: see-through strokes on the screen (Shift: straight line). Click again to wipe it">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+      <path d="M14.5 3.5l6 6-8.5 8.5h-4l-2-2v-4z"/><path d="M6 16l-3 4.5h5.5l1.5-1.5"/><path class="bar" d="M3 22h18" stroke-width="3"/></svg></button>
+  <button type="button" id="inkundo" hidden aria-label="Undo last stroke" title="Undo the last stroke (Ctrl+Z)">&#8630;</button>
 </div>
 <aside id="mub" hidden aria-label="Matchup Buddy">
   <div class="grip" id="mubgrip" title="Drag to resize"></div>
@@ -410,8 +462,12 @@
       <tr><td>Reset zoom</td><td data-k="Keyboard"><kbd>0</kbd></td><td data-k="Mouse">Reset zoom button, or scroll all the way out</td>
         <td data-k="Touch">Reset zoom button, or pinch all the way out</td></tr>
       <tr><td>Draw on screen</td><td class="na">&mdash;</td>
-        <td data-k="Mouse">&#9998; at the top left of the game view, then drag (<kbd>Shift</kbd> for a straight line). Click &#9998; again to wipe it</td>
-        <td data-k="Touch">&#9998;, then draw with a finger. Tap &#9998; again to wipe it</td></tr>
+        <td data-k="Mouse">&#9998; (pen) or the highlighter below it, at the top left of the game view, then drag (<kbd>Shift</kbd> for a straight line).
+          Click the other button to switch tools; click the one that&rsquo;s on to wipe the drawing.
+          &#8630; or <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes the last stroke</td>
+        <td data-k="Touch">&#9998; or the highlighter, then draw with a finger. Tap the one that&rsquo;s on to wipe it; &#8630; undoes the last stroke</td></tr>
+      <tr><td>Move list</td><td data-k="Keyboard"><kbd>M</kbd></td><td data-k="Mouse">Moves button, left of the player cards</td>
+        <td data-k="Touch">Moves button above the player cards</td></tr>
       <tr><td>This help</td><td data-k="Keyboard"><kbd>?</kbd></td><td data-k="Mouse">The <kbd>?</kbd> button</td><td data-k="Touch">&#9776; menu &rarr; Help</td></tr>
     </tbody>
   </table></div>
@@ -428,16 +484,29 @@
     <li><b>outlines</b>: the characters' outlines.</li>
     <li><b>hurtbox</b>: where each character can be hit, coloured by state:
       <span class="sw" style="border-color:rgba(255,211,79,0.9);background:rgba(255,211,79,0.28)"></span>can be hit,
+      <span class="sw" style="border:1.5px dashed rgba(255,150,60,0.95);background:rgba(255,150,60,0.24)"></span>can be hit but not
+      grabbed (arms and legs always; the whole body while hanging on the ledge, where command grabs still work but normal grabs don&rsquo;t),
       <span class="sw" style="border-color:rgba(79,163,255,0.9);background:rgba(79,163,255,0.22)"></span>intangible,
       <span class="sw" style="border-color:rgba(95,211,141,0.95);background:rgba(95,211,141,0.25)"></span>invulnerable,
       <span class="sw" style="border-color:rgba(190,120,255,0.95);background:rgba(190,120,255,0.25)"></span>shielding, parrying or countering,
       <span class="sw" style="border-color:rgba(160,160,160,0.8);background:rgba(160,160,160,0.2)"></span>other.</li>
     <li><b>ECB</b>: the diamond the game uses for each character&rsquo;s collision with the stage.</li>
-    <li><b>hitbox</b>: active hitboxes, labelled with the hit's name and details.</li>
+    <li><b>hitbox</b>: active hitboxes, labelled with their priority, damage and angle. The priority
+      (#0, #1, #2 …) is the hitbox&rsquo;s place in its attack window&rsquo;s list. When two hitboxes of the same
+      attack touch someone on the same frame, the lower number wins and the other doesn&rsquo;t hit.</li>
     <li><b>DI</b>: on a hit, the knockback direction, the range DI could move it within, and what the player held.</li>
     <li><b>CC / FH</b>: the game's hit indicators: the crouch-cancel ring, the SDI arrow and the colour flashes on
       characters (the floorhug flash is one).</li>
     <li><b>anim names</b>: the animation and state under each character.</li>
+    <li><b>Moves</b> (button left of the player cards, or <kbd>M</kbd>): every attack each player started, with how
+      many times and how often it hit. Click a move to list each use, then click a use to jump to it.
+      A use is a <b>hit</b> if it touched another player, whether they were hit, shielded or parried, or
+      if a projectile or throw from it did damage. Otherwise it&rsquo;s a <b>whiff</b>. A shielded projectile still
+      counts as a whiff, because the replay doesn&rsquo;t record what a projectile touched.</li>
+    <li><b>FLINCH</b> (always shown): a character is in one of the game&rsquo;s flinch states (FlinchLight or FlinchHeavy),
+      hitstun where they stay on the ground. A hit taken while flinching says &ldquo;hit during flinch&rdquo; in its DI text.
+      &ldquo;Floorhug blocked&rdquo; means the game won&rsquo;t let that hit be floorhugged: it does this when the player was
+      already flinching, parry-stunned or grabbing when hit and the hit doesn&rsquo;t send them into tumble.</li>
     <li><b>online names</b>: online names instead of in-game tags (online matches only).</li>
     <li><b>blast zones</b>: the stage's blast zones.</li>
   </ul>
@@ -627,8 +696,11 @@ function load(doc, name) {
   inkOff();
   computeCamera();
   computeHits();
+  computeMoves();
+  movesCi = 0; movesAtk = null;
   buildHud();
   buildTicks();
+  if (movesOpen) renderMoves();
   // every match intro is 120 frames: open at the last intro frame
   setFrame(Math.min(INTRO_FRAMES - 1, R.frame_count - 1));
   mubSetup();
@@ -784,7 +856,125 @@ function setFrame(f) {
     '<span class="gf">GameplayFrame ' + (Number.isFinite(R.gameplay_frame[frame]) ? R.gameplay_frame[frame] : "-") + "</span>";
   draw();
   updateHud();
+  if (movesOpen) markMovesFrame();
 }
+
+// ---------------------------------------------------------------- move list
+// Each attack a player started, from the replay (1.8.0, re_notes/hits/MOVES.md):
+//  - a use starts when AttacksPerformed goes up (SetAttack increments it); its attack is
+//    HitData.Attack on that frame (the character's own attack while in the Attack state:
+//    GetAttack reads that field) and it lasts while the state stays Attack with that attack
+//  - a use is a hit when, during it, EntitiesHitDuringWindow gains another player's entity
+//    (SetHasHitObject adds it on a hit, a shield hit and a parry), or the attacker's
+//    GrabPartnerEntityIndex becomes another player (a grab), or a player's damage goes up
+//    with their HitData.Attack = this attack and LastHitboxPlayerIndex = this player (a
+//    projectile or throw hit, given to the latest use of that attack)
+let movesOpen = false, movesCi = 0, movesAtk = null;
+function stateName(s) { return (R.character_states || RR.CHARACTER_STATES || {})[s]; }
+function computeMoves() {
+  const chars = R.characters, n = R.frame_count, names = R.attack_names || {};
+  const bySlot = new Map(chars.filter((c) => !c.ownerChar).map((c) => [c.slot, c]));
+  for (const c of chars) {
+    c.moves = null;
+    if (c.ownerChar || !c.attacks_performed || !c.attack) continue;
+    // other players' entities (their clones too, not this player's own)
+    const foes = new Set(chars.filter((o) => o !== c && o.ownerChar !== c).map((o) => o.entity));
+    const uses = [];
+    let cur = null;
+    for (let f = 1; f < n; f++) {
+      const ap = c.attacks_performed[f], ap0 = c.attacks_performed[f - 1];
+      if (ap != null && ap0 != null && ap > ap0 && c.attack[f] != null) {
+        cur = { attack: c.attack[f], start: f, end: f, hit: false };
+        uses.push(cur);
+      } else if (cur && stateName(c.state[f]) === "Attack" && c.attack[f] === cur.attack) cur.end = f;
+      else cur = null;
+      if (!cur) continue;
+      const hl = c.hit_list && c.hit_list[f], hl0 = (c.hit_list && c.hit_list[f - 1]) || [];
+      if (hl && hl.some((e) => foes.has(e) && !hl0.includes(e))) cur.hit = true;
+      const gp = c.grab_partner && c.grab_partner[f], gp0 = c.grab_partner && c.grab_partner[f - 1];
+      if (gp != null && gp >= 0 && gp !== gp0 && foes.has(gp)) cur.hit = true;
+    }
+    c.moves = { uses };
+  }
+  for (const o of chars) {                       // damage dealt: projectiles, throws
+    if (!o.damage || !o.attack || !o.hit_by) continue;
+    for (let f = 1; f < n; f++) {
+      const d0 = o.damage[f - 1], d1 = o.damage[f];
+      if (d0 == null || d1 == null || d1 <= d0) continue;
+      const a = bySlot.get(o.hit_by[f]);
+      if (!a || a === o || a === o.ownerChar || !a.moves) continue;
+      const us = a.moves.uses;
+      for (let i = us.length - 1; i >= 0; i--)
+        if (us[i].start <= f && us[i].attack === o.attack[f]) { us[i].hit = true; break; }
+    }
+  }
+  for (const c of chars) {                       // per attack, most used first
+    if (!c.moves) continue;
+    const g = new Map();
+    for (const u of c.moves.uses) {
+      const name = names[u.attack] ?? "attack " + u.attack;
+      if (name === "Intro") continue;            // the match entrance, not a player's choice
+      if (!g.has(name)) g.set(name, { name, uses: [], hits: 0 });
+      const e = g.get(name); e.uses.push(u); if (u.hit) e.hits++;
+    }
+    c.moves.groups = [...g.values()].sort((a, b) => b.uses.length - a.uses.length || a.name.localeCompare(b.name));
+  }
+}
+function movesChars() { return R ? R.characters.filter((c) => !c.ownerChar && c.moves) : []; }
+function pct(h, n) { return n ? Math.round((100 * h) / n) + "%" : "-"; }
+function toggleMoves(open) {
+  movesOpen = open ?? !movesOpen;
+  $("moves").classList.toggle("open", movesOpen);
+  $("moves").setAttribute("aria-hidden", String(!movesOpen));
+  const b = $("movesbtn"); if (b) b.setAttribute("aria-pressed", String(movesOpen));
+  if (movesOpen) renderMoves();
+}
+function renderMoves() {
+  const cs = movesChars();
+  if (!cs.length) {
+    $("movechars").innerHTML = "";
+    $("movelist").innerHTML = '<div class="sum">' + (R ? "This replay has no attack data: regenerate its JSON." : "Open a replay first.") + "</div>";
+    return;
+  }
+  movesCi = Math.min(movesCi, cs.length - 1);
+  $("movechars").innerHTML = cs.map((c, i) => '<button type="button" data-i="' + i + '"' + (i === movesCi ? ' class="on"' : "") +
+    ' style="color:' + slotColor(c.slot) + '" title="' + esc(c.character) + '">' + esc(nameOf(c)) + "</button>").join("");
+  const c = cs[movesCi], groups = c.moves.groups, g = groups.find((x) => x.name === movesAtk);
+  let html;
+  if (!g) {
+    movesAtk = null;
+    const total = groups.reduce((s, x) => s + x.uses.length, 0), hits = groups.reduce((s, x) => s + x.hits, 0);
+    html = '<div class="sum">' + esc(c.character) + " · " + total + " attacks · " + hits + " hit (" + pct(hits, total) + ")</div>" +
+      groups.map((x) => '<button type="button" class="row" data-atk="' + esc(x.name) + '"><span>' + esc(x.name) +
+        '</span><span class="n">' + x.uses.length + ' <span class="pc">(' + pct(x.hits, x.uses.length) + ")</span></span></button>").join("");
+  } else {
+    html = '<button type="button" class="row back" data-back="1">&larr; All moves</button>' +
+      '<div class="sum">' + esc(g.name) + " · " + g.uses.length + (g.uses.length === 1 ? " use · " : " uses · ") + g.hits +
+      " hit (" + pct(g.hits, g.uses.length) + ")</div>" +
+      g.uses.map((u, k) => '<button type="button" class="row use" data-f="' + u.start + '" data-e="' + u.end + '">' +
+        '<span class="k">' + (k + 1) + "</span><span>frame " + u.start +
+        (R.clock_cs && R.clock_cs[u.start] != null ? " · " + fmtClock(R.clock_cs[u.start]) : "") + "</span>" +
+        '<span class="n ' + (u.hit ? "hit" : "whiff") + '">' + (u.hit ? "hit" : "whiff") + "</span></button>").join("");
+  }
+  $("movelist").innerHTML = html;
+  markMovesFrame();
+}
+// highlight the use the current frame is in
+function markMovesFrame() {
+  for (const r of $("movelist").querySelectorAll(".row.use"))
+    r.classList.toggle("cur", frame >= +r.dataset.f && frame <= +r.dataset.e);
+}
+$("movesclose").addEventListener("click", () => toggleMoves(false));
+$("movechars").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-i]"); if (!b) return;
+  movesCi = +b.dataset.i; movesAtk = null; renderMoves();
+});
+$("movelist").addEventListener("click", (e) => {
+  const r = e.target.closest(".row"); if (!r) return;
+  if (r.dataset.back) { movesAtk = null; renderMoves(); $("movelist").scrollTop = 0; }
+  else if (r.dataset.atk != null) { movesAtk = r.dataset.atk; renderMoves(); $("movelist").scrollTop = 0; }
+  else if (r.dataset.f != null) { togglePlay(false); setFrame(+r.dataset.f); }
+});
 
 // ---------------------------------------------------------------- drawing
 const view = $("view"), ctx = view.getContext("2d");
@@ -860,7 +1050,7 @@ function draw() {
     const pose = animFrame(c, frame);       // {A, fi, att} or null
     const hits = pose && pose.att ? activeHitboxes(c, frame, pose) : [];
     vis.push({ c, ci, x, y, col, minion, pose, hits, k: vis.length,
-      rank: !pose || !pose.att ? 0 : hits.length ? 2 : 1, face: c.facing[frame] || 1,
+      rank: !pose || !pose.att ? 0 : hits.length ? 2 : 1, face: drawFacing(c, frame),
       bot: c.ecb_bottom[frame] ?? 0, top: c.ecb_top[frame] ?? 180,
       lx: c.ecb_left_x[frame] ?? -60, ly: c.ecb_left_y[frame] ?? 70, w: c.ecb_width[frame] ?? 120 });
   });
@@ -940,9 +1130,22 @@ function draw() {
     if (minion) {
       ctx.font = 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#8c95a3";
       ctx.fillText("clone", T.X(x), T.Y(topY) - 6 * d);
-    } else
-      ctx.fillText(nameOf(c) + "  " + (c.damage[frame] ?? 0) + "%", T.X(x),
-        T.Y(topY) - (8 + 16 * (c.slot % 4)) * d);
+    } else {
+      const nameTx = nameOf(c) + "  " + (c.damage[frame] ?? 0) + "%", ny = T.Y(topY) - (8 + 16 * (c.slot % 4)) * d;
+      ctx.fillText(nameTx, T.X(x), ny);
+      // flinch: the replay's State is FlinchLight / FlinchHeavy (ERivalsCharacterState
+      // 16 / 17), the hitstun where the character stays on the ground. Shown on the
+      // name's line so it's clear whose it is.
+      const fl = flinchName(c, frame);
+      if (fl) {
+        const nx = T.X(x) + ctx.measureText(nameTx).width / 2 + 8 * d;
+        ctx.font = 700 + " " + 11 * d + "px system-ui, sans-serif"; ctx.textAlign = "left";
+        const tx = "FLINCH" + (fl === "FlinchHeavy" ? " (heavy)" : " (light)"), tw = ctx.measureText(tx).width;
+        ctx.fillStyle = "rgba(20,24,30,0.8)"; ctx.fillRect(nx - 4 * d, ny - 11 * d, tw + 8 * d, 15 * d);
+        ctx.fillStyle = "#ffcf5a"; ctx.fillText(tx, nx, ny);
+        ctx.textAlign = "center";
+      }
+    }
     if (showAnim) {
       const a = animAt(c, frame);
       if (a != null) {
@@ -988,8 +1191,8 @@ function computeHits() {
       let e = null;
       for (let k = f + 1; k < Math.min(n, f + 90); k++) {
         if (c.kbx[k] == null) break;
+        if (c.damage[k] !== d1) break;    // a new hit: its launch isn't this hit's DI
         if (Math.abs(c.kbx[k] - pre[0]) > 1e-3 || Math.abs(c.kby[k] - pre[1]) > 1e-3) { e = k; break; }
-        if (c.damage[k] !== d1) break;
       }
       if (e == null) continue;
       const post = [c.kbx[e], c.kby[e]];
@@ -998,10 +1201,18 @@ function computeHits() {
       // the game reads the stick on the DI frame or the one before (both seen in
       // replays): show the sample that explains the rotation
       const M0 = maxDI(a0, c.dup_attack ? c.dup_attack[e - 1] : 0);
-      let si = e - 1, bestErr = Infinity;
+      // landing on that frame: EcbBottomCollision (1.8.0) sets KnockbackVelocity to
+      // (x, min(y, 0)), so the upward part is gone and the angle no longer shows the DI
+      const landed = !!(c.grounded && !c.grounded[e - 1] && c.grounded[e] && pre[1] > 0 && Math.abs(c.kby[e]) < 1e-3);
+      // DI Assist is a player setting the replay doesn't store, so both formulas are
+      // tried; it's only named when it explains the rotation and the plain one doesn't
+      let si = e - 1, bestErr = Infinity, assist = false;
       for (const k of [e - 1, e, e - 2]) {
-        const err = Math.abs(diShift(a0, c.sx[k] ?? 0, c.sy[k] ?? 0, M0) - angNorm(deg(c.kbx[e] != null ? [c.kbx[e], c.kby[e]] : pre) - deg(pre)));
-        if (err < bestErr - 1e-6) { bestErr = err; si = k; }
+        const want = angNorm(deg(post) - deg(pre));
+        const errP = Math.abs(diShift(a0, c.sx[k] ?? 0, c.sy[k] ?? 0, M0, false) - want);
+        const errA = Math.abs(diShift(a0, c.sx[k] ?? 0, c.sy[k] ?? 0, M0, true) - want);
+        const err = Math.min(errP, errA);
+        if (err < bestErr - 1e-6) { bestErr = err; si = k; assist = errA < errP - 0.5; }
       }
       const sx = c.sx[si] ?? 0, sy = c.sy[si] ?? 0, smag = Math.hypot(sx, sy);
       const side = Math.sign(c.x[e] || 0) || 1;      // which side of the stage
@@ -1017,11 +1228,9 @@ function computeHits() {
       let end = Math.min(n - 1, e + 45);
       // The DI options the game allowed for this hit (rule from the exe, see maxDI):
       // full DI to either side rotates the launch by +-max, none leaves it.
-      const fold = Math.min(Math.abs(angNorm(a0)), 180 - Math.abs(angNorm(a0)));
-      const canDI = !(c.grounded && c.grounded[f] && fold <= 23);
       const M = M0;
       const opts = [];
-      if (canDI) {
+      {
         const outward = (a) => Math.cos(a * r0) * side, upness = (a) => Math.sin(a * r0);
         let p = a0 + M, q = a0 - M;
         const byOut = Math.abs(outward(p) - outward(q)) >= 0.05;
@@ -1030,14 +1239,16 @@ function computeHits() {
         opts.push({ name: pName, a: p, sign: 1 }, { name: qName, a: q, sign: -1 });
       }
       // which option was used: full one way, full the other, none, or in between
-      let used = Math.abs(delta) < 1 ? "none" : null;
-      for (const o of opts) if (Math.abs(delta - o.sign * M) < 1) used = o.name;
-      // a change beyond the DI maximum isn't DI: the game changed the angle (e.g. a spike
-      // on a grounded target bouncing up)
-      const notDI = canDI && Math.abs(delta) > M + 1.5;
-      const usedText = notDI ? "launch angle changed by the game (" + (delta > 0 ? "+" : "") + delta.toFixed(0) + "°), not DI" :
-        !canDI ? "can't DI (grounded hit)" : used === "none" ? "no DI" :
-        used ? "full DI " + used : "partial DI " + (delta > 0 ? "+" : "") + delta.toFixed(0) + "° " + kind;
+      let used = landed ? null : Math.abs(delta) < 1 ? "none" : null;
+      if (!landed) for (const o of opts) if (Math.abs(delta - o.sign * M) < 1) used = o.name;
+      // a change beyond the DI maximum is shown as a number only: no traced code path
+      // explains it yet
+      const over = !landed && Math.abs(delta) > M + 1.5;
+      const sgn = delta > 0 ? "+" : "";
+      const usedText = landed ? "landed: upward knockback removed, DI can't be read from the angle" :
+        over ? "angle changed " + sgn + delta.toFixed(0) + "°, more than max DI" :
+        used === "none" ? "no DI" :
+        (used ? "full DI " + used : "partial DI " + sgn + delta.toFixed(0) + "° " + kind) + (assist ? " (matches DI Assist)" : "");
       // kill effects on this victim during the hit: the game's spark (a strong hit you
       // can still survive) or purple critical screen (can't survive)
       // (the effect can appear a few frames before the damage shows up, e.g. in hitpause)
@@ -1048,29 +1259,56 @@ function computeHits() {
       const names = R.character_states || {};
       let teched = false;
       for (let k = f; k < Math.min(n, f + 40) && !teched; k++) teched = /^Tech/.test(names[c.state[k]] || "");
-      c.hits.push({ h: f, e, end, pre, post, a0, a1, delta, kind, canDI, M, opts, used, kill,
+      c.hits.push({ h: f, e, end, pre, post, a0, a1, delta, kind, landed, M, opts, used, kill,
         stick: smag > 0.1 ? (Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360 : null, smag, by: c.hit_by ? c.hit_by[f] : null,
         dmg: d1 - d0, label: (kill === "critical" ? (teched ? "CRITICAL HIT, survived by teching · " : "CRITICAL HIT (lethal launch) · ")
-          : kill === "spark" ? "SPARK (survivable) · " : "") + usedText + (canDI && !notDI ? " (max ±" + M.toFixed(0) + "°)" : "") +
+          : kill === "spark" ? "SPARK (survivable) · " : "") + (flinchName(c, f - 1) ? "hit during flinch · " : "") +
+          // StateInts[2] = 2 on the hit frame: the game refuses the floorhug (the downward
+          // ASDI into the floor) when hit-pause ends (ApplyHitKnockback writes it, the
+          // hit-pause code checks >= 2; 1.8.0, re_notes/hits/FLOORHUG.md)
+          ((c.state_ints && c.state_ints[f] && c.state_ints[f][2] === 2) ? "floorhug blocked · " : "") + usedText + (!landed ? " (max ±" + M.toFixed(0) + "°)" : "") +
           (smag > 0.1 ? " · stick " + ((Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360).toFixed(0) + "°" : " · no stick") });
     }
     // a later hit cuts an earlier display window short
     for (let i = 0; i + 1 < c.hits.length; i++) c.hits[i].end = Math.min(c.hits[i].end, c.hits[i + 1].h - 1);
   }
 }
+// The facing to draw a character's pose (outline, hurtboxes, hitboxes) with on frame f.
+// On the frame a character is hit, FacingDirection already holds the facing the hit
+// turned them to, while the pose drawn (FrameStartAnimation, the animation at the start of
+// the frame) and the hurtboxes the hit was tested against are from before the hit. On that
+// frame the replay's HitpauseFacingDirection still holds the old facing, which equals the
+// previous frame's FacingDirection. Seen in a replay (2026-12-06 La Reina vs Loxodont,
+// frame 5803): with the new facing, the Dair hitbox missed her by 17 units; with the old
+// one, it touches her elbow, as in the game's own hitbox view.
+function drawFacing(c, f) {
+  const now = c.facing[f] || 1;
+  if (f > 0 && c.damage && c.damage[f] != null && c.damage[f - 1] != null && c.damage[f] > c.damage[f - 1])
+    return c.facing[f - 1] || now;
+  return now;
+}
+// "FlinchLight" / "FlinchHeavy" when the character is in that state on frame f, else null
+function flinchName(c, f) {
+  const n = (R.character_states || RR.CHARACTER_STATES || {})[c.state ? c.state[f] : null];
+  return n === "FlinchLight" || n === "FlinchHeavy" ? n : null;
+}
 function deg(v) { return (Math.atan2(v[1], v[0]) * 180 / Math.PI + 360) % 360; }
 function angNorm(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
-// Maximum DI for a launch angle, from the exe (GetMaxDIAngle, sub_1466AA630, 1.7.5):
+// Maximum DI for a launch angle, from the exe (RivalsCharacter_GetMaxDIAngle, 1.8.0):
 // 18 deg, up to 24 for launches near straight down (within 70 deg of 270, tapering to
 // 18 at 90 deg away), +3 per repeat of the same attack by the same player
-// (HitData.DuplicateAttackCount, 0..2). The stick's share is sin^2 of its angle to the
-// launch, at full tilt from 90% (sub_1466A9C60). Grounded hits launched within 23 deg
-// of horizontal can't be DI'd. Checked against 396 replay hits: 84% exact, the rest
-// mostly knockback changes that aren't DI.
-function diShift(a0, sx, sy, M) {        // rotation the game applies for a stick
+// (HitData.DuplicateAttackCount, 0..2). (A GameState flag, not traced, makes it a flat 18.)
+// The rotation (RivalsCharacter_GetKnockbackAngleChangeFromDI, 1.8.0): the stick's share
+// is sin^2 of its angle to the launch, at full tilt from 90%. With DI Assist on, a stick
+// within 23 deg of either perpendicular counts as exactly perpendicular. DI is applied
+// when hitpause ends (RivalsCharacter_ChangeKnockbackWithDI), not at all if the stick
+// is idle. Details: re_notes/hits/DI.md.
+function diShift(a0, sx, sy, M, assist) {  // rotation the game applies for a stick
   const m = Math.max(0, Math.min(1, Math.hypot(sx, sy) * 1.11111));
   if (!m) return 0;
-  const dd = angNorm(a0 - Math.atan2(sy, sx) * 180 / Math.PI), s2 = Math.sin(dd * Math.PI / 180) ** 2;
+  let s = Math.atan2(sy, sx) * 180 / Math.PI;
+  if (assist) for (const p of [a0 - 90, a0 + 90]) if (Math.abs(angNorm(s - p)) <= 23) { s = p; break; }
+  const dd = angNorm(a0 - s), s2 = Math.sin(dd * Math.PI / 180) ** 2;
   return m * M * (dd < 0 ? s2 : -s2);
 }
 function maxDI(a0, dup) {
@@ -1168,7 +1406,7 @@ function drawDI(c, ci, T, d) {
     ctx.font = 600 + " " + 11 * d + "px system-ui, sans-serif"; ctx.textAlign = "center";
     ctx.fillStyle = color; ctx.fillText(text, pt[0] + Math.cos(r) * off, pt[1] - Math.sin(r) * off + 4 * d);
   };
-  if (ev.canDI && ev.M) {
+  if (ev.M) {
     ctx.beginPath(); ctx.moveTo(T.X(lx), T.Y(ly));
     for (let i = 0; i <= 24; i++) {
       const v = at(ev.a0 - ev.M + (2 * ev.M * i) / 24);
@@ -1180,7 +1418,7 @@ function drawDI(c, ci, T, d) {
       tag(ray(at(o.a), [], on ? col : GREY, on ? 2.5 : 1.5), o.name, on ? col : GREY, o.a);
     }
   }
-  const noneOn = ev.used === "none" || !ev.canDI;
+  const noneOn = ev.used === "none";
   tag(ray(at(ev.a0), [6, 5], noneOn ? col : GREY, 2), "no DI", noneOn ? col : GREY, ev.a0);
   const tip = ray(at(ev.a1), [], col, 3);                           // DI'd launch
   const th = Math.atan2(-(ev.post[1]), ev.post[0]);                 // arrow head (screen space)
@@ -1298,11 +1536,17 @@ const HURT_COL = {
   invulnerable: ["rgba(95,211,141,0.25)", "rgba(95,211,141,0.95)"],
   defend: ["rgba(190,120,255,0.25)", "rgba(190,120,255,0.95)"],
   other: ["rgba(160,160,160,0.2)", "rgba(160,160,160,0.8)"],
+  // can be hit but not grabbed, drawn with a dashed edge (OnHitboxOverlap, 1.8.0: a Grab
+  // hitbox is dropped on a capsule whose own state is Ungrabbable or Unhitgrabbable; a
+  // whole-body Ungrabbable, e.g. LedgeHang, still lets command grabs through while the
+  // victim is on the ledge, only Grab / DashGrab / PivotGrab are dropped)
+  nograb: ["rgba(255,150,60,0.24)", "rgba(255,150,60,0.95)"],
 };
+const HURT_DASH = { nograb: [5, 3] };
 // Classes go by state name: the numbers differ between builds (1.8.0 added
 // ReflectOnly at 9, which moved Default from 11 to 12 and Inactive to 13).
 const HURT_CLASS = {
-  Vulnerable: "hit", Ungrabbable: "hit", Unhitgrabbable: "hit", Default: "hit",
+  Vulnerable: "hit", Ungrabbable: "nograb", Unhitgrabbable: "nograb", Default: "hit",
   Intangible: "intangible", ProjectileIntangible: "intangible", Invulnerable: "invulnerable",
   Shielding: "defend", Parrying: "defend", ProjectileParrying: "defend", Countering: "defend",
   Inactive: null,                      // not drawn
@@ -1336,7 +1580,7 @@ function drawHurtboxes(c, f, pose, x, y, face, T, d) {
     ctx.arc(bx, by, r, th - Math.PI / 2, th + Math.PI / 2);
     ctx.closePath();
     ctx.fillStyle = HURT_COL[cls][0]; ctx.fill();
-    ctx.lineWidth = 1.5 * d; ctx.strokeStyle = HURT_COL[cls][1]; ctx.stroke();
+    ctx.lineWidth = 1.5 * d; ctx.strokeStyle = HURT_COL[cls][1]; ctx.setLineDash((HURT_DASH[cls] || []).map((v) => v * d)); ctx.stroke(); ctx.setLineDash([]);
   });
 }
 function silTop(pose, y) {
@@ -1352,7 +1596,10 @@ function activeHitboxes(c, f, pose) {
   const wi = c.window[f], wt = c.window_timer[f];
   const win = pose.att.windows[wi];
   if (!win || wt == null) return out;
-  for (const h of win.hits) {
+  // id = HitboxID: the entry's index in the window's HitboxWindows list. When two
+  // hitboxes of one owner overlap a target, the lower id is kept (game code, 1.8.0)
+  for (let id = 0; id < win.hits.length; id++) {
+    const h = win.hits[id];
     if (!hitWindowActive(h, wt)) continue;
     const hb = pose.att.hitboxes[h.name];
     if (!hb) continue;
@@ -1360,7 +1607,7 @@ function activeHitboxes(c, f, pose) {
     const props = pose.att.props[hb.props] || {};
     out.push({ x: p[0], y: p[1], r: hb.radius,
       dmg: props.damage, angle: props.angle, mode: props.mode || null, response: hb.response,
-      rev: !!props.rev, revSpeed: !!props.revSpeed, ground: hb.ground || null, name: h.name, def: hb });
+      rev: !!props.rev, revSpeed: !!props.revSpeed, ground: hb.ground || null, name: h.name, def: hb, id });
   }
   return out;
 }
@@ -1520,7 +1767,8 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
     // hitboxes first, so a projectile's body stays visible on top of its hitbox
     if (showHit && A) {
       const w = A.windows[a.window[i]], wt = a.window_timer[i];
-      if (w && wt != null) for (const h of w.hits) {
+      if (w && wt != null) for (let id = 0; id < w.hits.length; id++) {
+        const h = w.hits[id];
         if (!hitWindowActive(h, wt)) continue;
         const hb = A.hitboxes[h.name];
         if (!hb) continue;
@@ -1559,7 +1807,7 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
         else if (wasActive || hb.interp === "auto") from = i > 0 ? at(i - 1) : null;
         else if (hb.interp === "manual") from = startPt(i);
         drawHitbox({ r: hb.radius, dmg: pr.damage, angle: pr.angle, mode: pr.mode || null, response: hb.response,
-          rev: !!pr.rev, revSpeed: !!pr.revSpeed, ground: hb.ground || null },
+          rev: !!pr.rev, revSpeed: !!pr.revSpeed, ground: hb.ground || null, id },
           here[0], here[1], face, { x, cy: y, vx: a.vx[i], vy: a.vy[i] }, T, d, hitLabels, from);
       }
     }
@@ -1643,7 +1891,7 @@ function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
         ctx.arc(bx, by, rr, th - Math.PI / 2, th + Math.PI / 2);
         ctx.closePath();
         ctx.fillStyle = HURT_COL[cls][0]; ctx.fill();
-        ctx.lineWidth = 1.5 * d; ctx.strokeStyle = HURT_COL[cls][1]; ctx.stroke();
+        ctx.lineWidth = 1.5 * d; ctx.strokeStyle = HURT_COL[cls][1]; ctx.setLineDash((HURT_DASH[cls] || []).map((v) => v * d)); ctx.stroke(); ctx.setLineDash([]);
       }
     }
     // life bar (articles that take hits: Burnette's shield field): a segment per hit
@@ -1693,8 +1941,9 @@ function drawHitbox(hb, hx, hy, face, host, T, d, hitLabels, from) {
   ctx.lineWidth = 2 * d; ctx.strokeStyle = st.line; ctx.stroke(); ctx.setLineDash([]);
   // Groundedness from the game data ("ground only" / "air only"), else nothing
   const gnd = hb.ground ? " · " + hb.ground : "";
+  const pri = hb.id != null ? "#" + hb.id + " " : "";      // priority: lower wins
   if (hb.dmg == null) {                     // no on-hit properties: grab / detection
-    if (st.word) hitLabels.push([T.X(hx), T.Y(hy), st.word + gnd]);
+    if (st.word) hitLabels.push([T.X(hx), T.Y(hy), pri + st.word + gnd]);
     return;
   }
   let ka = null, angText = "", ring = false;
@@ -1716,7 +1965,7 @@ function drawHitbox(hb, hx, hy, face, host, T, d, hitLabels, from) {
   }
   if (ka != null) drawKbArrow(T.X(hx), T.Y(hy), ka, rad, d);
   if (ring) for (let a = 0; a < 360; a += 45) drawKbArrow(T.X(hx), T.Y(hy), a, rad, d);
-  hitLabels.push([T.X(hx), T.Y(hy), hb.dmg + "%" + angText + (st.word && hb.response !== "Hit" ? " " + st.word : "") + gnd]);
+  hitLabels.push([T.X(hx), T.Y(hy), pri + hb.dmg + "%" + angText + (st.word && hb.response !== "Hit" ? " " + st.word : "") + gnd]);
 }
 // is a HitboxWindow entry active at this window frame? LengthInFrames 0 means "until
 // the window ends" (e.g. Absa bair: Sweetspot @0+1, Sour @1+0 in a 4-frame window)
@@ -1749,6 +1998,13 @@ function shortAnim(s) {
 let hudEls = [];
 function buildHud() {
   const hud = $("hud"); hud.innerHTML = ""; hudEls = [];
+  // the move list drawer's button, at the left of the card row
+  const mb = document.createElement("button");
+  mb.type = "button"; mb.id = "movesbtn"; mb.textContent = "Moves";
+  mb.title = "Every attack each player started, how often it hit, and when (M)";
+  mb.setAttribute("aria-pressed", String(movesOpen));
+  mb.addEventListener("click", () => toggleMoves());
+  hud.appendChild(mb); hud.classList.add("hasmoves");
   R.characters.filter((c) => !c.ownerChar).forEach((c, ci) => {
     const col = slotColor(c.slot);
     const card = document.createElement("div"); card.className = "pcard";
@@ -2057,9 +2313,12 @@ document.addEventListener("keydown", (e) => {
   if ($("about").open || $("linkdlg").open || $("helpdlg").open) return;
   if (e.target.tagName === "INPUT" && e.target.type !== "range") return;
   if (e.key === "?" && !document.querySelector("dialog[open]")) { e.preventDefault(); openHelp(); return; }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === "KeyZ") { if (inkUndo()) e.preventDefault(); return; }
   if (e.code === "Space" || e.code === "KeyS") { e.preventDefault(); togglePlay(); }
   else if (e.code === "ArrowRight" || e.code === "KeyD") { e.preventDefault(); togglePlay(false); setFrame(frame + (e.shiftKey ? 10 : 1)); }
   else if ((e.code === "Digit0" || e.code === "Numpad0") && zoom !== 1) { resetZoom(); draw(); }
+  else if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey && R) toggleMoves();
+  else if (e.key === "Escape" && movesOpen) toggleMoves(false);
   else if (e.code === "ArrowLeft" || e.code === "KeyA") { e.preventDefault(); togglePlay(false); setFrame(frame - (e.shiftKey ? 10 : 1)); }
 });
 
@@ -2208,42 +2467,61 @@ function openNet() {
 }
 $("netbtn").onclick = openNet;
 // ✎ drawing layer: strokes in CSS px over the game view; Shift draws a straight line.
-// Turning it off wipes it. Keys still reach the replay while it is on.
+// Two tools share it: the pen (white with a dark edge) and the highlighter (wide,
+// see-through yellow, painted under the pen strokes). The tool buttons switch between
+// them; clicking the one that is on wipes the layer and turns it off. Keys still reach
+// the replay while it is on.
 const ink = $("ink"), inkG = ink.getContext("2d");
-let inkStrokes = [], inkCur = null;
+let inkStrokes = [], inkCur = null, inkTool = null;      // strokes: { pts, hl }
+function inkPath(pts) {
+  inkG.beginPath(); inkG.moveTo(pts[0].x, pts[0].y);
+  if (pts.length === 1) inkG.lineTo(pts[0].x + 0.01, pts[0].y);              // a dot
+  for (let i = 1; i < pts.length - 1; i++)                                    // smoothed through midpoints
+    inkG.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+  if (pts.length > 1) inkG.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+}
 function inkPaint() {
   const d = window.devicePixelRatio || 1;
   inkG.setTransform(1, 0, 0, 1, 0, 0); inkG.clearRect(0, 0, ink.width, ink.height);
   inkG.setTransform(d, 0, 0, d, 0, 0); inkG.lineCap = inkG.lineJoin = "round";
-  for (const pts of inkStrokes) {
-    inkG.beginPath(); inkG.moveTo(pts[0].x, pts[0].y);
-    if (pts.length === 1) inkG.lineTo(pts[0].x + 0.01, pts[0].y);            // a dot
-    for (let i = 1; i < pts.length - 1; i++)                                  // smoothed through midpoints
-      inkG.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
-    if (pts.length > 1) inkG.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  for (const s of inkStrokes) if (s.hl) {                 // highlights first, under the pen
+    inkPath(s.pts); inkG.strokeStyle = "rgba(255, 211, 79, 0.38)"; inkG.lineWidth = 18; inkG.stroke();
+  }
+  for (const s of inkStrokes) if (!s.hl) {
+    inkPath(s.pts);
     inkG.strokeStyle = "rgba(0,0,0,0.75)"; inkG.lineWidth = 7; inkG.stroke();
     inkG.strokeStyle = "#fff"; inkG.lineWidth = 3.5; inkG.stroke();
   }
+  $("inkundo").hidden = !inkStrokes.length;
 }
+// undo: drop the newest stroke, pen or highlighter (not while one is being drawn)
+function inkUndo() {
+  if (inkCur || !inkStrokes.length) return false;
+  inkStrokes.pop(); inkPaint(); return true;
+}
+$("inkundo").onclick = (e) => { inkUndo(); e.currentTarget.blur(); };
 function inkFit() {
   const r = ink.getBoundingClientRect(), d = window.devicePixelRatio || 1;
   ink.width = Math.max(1, Math.round(r.width * d)); ink.height = Math.max(1, Math.round(r.height * d)); inkPaint();
 }
-function inkOff() {
-  inkStrokes = []; inkCur = null; ink.classList.remove("on");
-  $("inkbtn").classList.remove("on"); $("inkbtn").setAttribute("aria-pressed", "false"); inkPaint();
+function inkSetTool(tool) {                     // "pen", "hl" or null (off)
+  inkTool = tool; ink.classList.toggle("on", !!tool);
+  for (const [id, t] of [["inkbtn", "pen"], ["hlbtn", "hl"]]) {
+    $(id).classList.toggle("on", tool === t); $(id).setAttribute("aria-pressed", String(tool === t));
+  }
 }
+function inkOff() { inkStrokes = []; inkCur = null; inkSetTool(null); inkPaint(); }
 new ResizeObserver(inkFit).observe(ink);
-$("inkbtn").onclick = (e) => {
-  if (ink.classList.contains("on")) inkOff();
-  else { ink.classList.add("on"); $("inkbtn").classList.add("on"); $("inkbtn").setAttribute("aria-pressed", "true"); }
-  e.currentTarget.blur();                       // so Space goes back to play/pause
-};
+for (const [id, t] of [["inkbtn", "pen"], ["hlbtn", "hl"]])
+  $(id).onclick = (e) => {
+    if (inkTool === t) inkOff(); else inkSetTool(t);   // the other tool's strokes stay
+    e.currentTarget.blur();                       // so Space goes back to play/pause
+  };
 const inkPt = (e) => { const r = ink.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 ink.addEventListener("pointerdown", (e) => {
   if (inkCur || (e.pointerType === "mouse" && e.button !== 0)) return;
   ink.setPointerCapture(e.pointerId);
-  inkCur = { id: e.pointerId, pts: [inkPt(e)] }; inkStrokes.push(inkCur.pts); inkPaint();
+  inkCur = { id: e.pointerId, pts: [inkPt(e)] }; inkStrokes.push({ pts: inkCur.pts, hl: inkTool === "hl" }); inkPaint();
 });
 ink.addEventListener("pointermove", (e) => {
   if (!inkCur || e.pointerId !== inkCur.id) return;

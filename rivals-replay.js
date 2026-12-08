@@ -1035,6 +1035,10 @@
         c.kb_velocity = plain(v.KnockbackVelocity); c.hitpause_joy_angle = plain(v.HitpauseJoystickAngle);
         c.hit_by = plain(get(v, ["HitData", "LastHitboxData", "LastHitboxPlayerIndex"]));
         c.dup_attack = plain(get(v, ["HitData", "DuplicateAttackCount"]));
+        c.state_ints = plain(v.StateInts);   // as timeline.py: [2] = floorhug value in hitstun
+        // move list (as timeline.py): own attack, attack counter, entities touched, grab partner
+        c.attack = plain(get(v, ["HitData", "Attack"])); c.attacks_performed = plain(v.AttacksPerformed);
+        c.hit_list = plain(v.EntitiesHitDuringWindow); c.grab_partner = plain(get(v, ["HitData", "GrabPartnerEntityIndex"]));
         // resources (as timeline.py): double jumps used, air dodge available, moves used
         // this airtime and move cooldowns
         c.djumps = plain(get(v, ["MovementData", "DoubleJumpsPerformed"]));
@@ -1206,6 +1210,10 @@
         const kb = Array.isArray(c.kb_velocity) && c.kb_velocity.length === 2 ? c.kb_velocity : [null, null];
         put("kbx", rnd(kb[0], 3)); put("kby", rnd(kb[1], 3));
         put("hp_angle", num(c.hitpause_joy_angle)); put("hit_by", num(c.hit_by)); put("dup_attack", num(c.dup_attack));
+        put("state_ints", Array.isArray(c.state_ints) ? c.state_ints.map((x) => Number.isInteger(x) ? x : null) : null);
+        put("attack", num(c.attack)); put("attacks_performed", num(c.attacks_performed));
+        const hl = (Array.isArray(c.hit_list) ? c.hit_list : []).filter(isPlainObj).map((e) => e.EntityIndex ?? null);
+        put("hit_list", hl.length ? hl : null); put("grab_partner", num(c.grab_partner));
         put("djumps", num(c.djumps)); put("airdodge", num(c.airdodge));
         put("air_counts", pairs(c.air_counts, "AttackCount")); put("cooldowns", pairs(c.cooldowns, "CooldownFramesRemaining"));
         // Burnette (as compact.py): columns only for characters that have the fields
