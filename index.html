@@ -377,18 +377,18 @@
   <span class="file center truncate" id="fname">no replay loaded</span>
   <button type="button" id="menubtn" aria-label="Menu" aria-expanded="false" aria-controls="hdrmenu">&#9776;</button>
   <div class="right" id="hdrmenu">
+    <label class="loadbtn" title="Open a replay file"><span class="lg">Replay file</span><span class="sm">Open</span><input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
+    <button id="openlink" title="Open a replay from a web address"><span class="lg">Replay link</span><span class="sm">Link</span></button>
     <button id="save" title="Download the decoded compact JSON" disabled><span class="lg">Save JSON</span><span class="sm">Save</span></button>
     <button id="netbtn" title="Network report: ping and sim time per player, server and match info; add your game log for the server's address and the game's own warnings" disabled><span class="lg">Network</span><span class="sm">Net</span></button>
     <button id="mubbtn" title="Matchup Buddy (matchupbuddy.gg) for this replay's characters, beside the replay (in a new tab on phones)" disabled><span class="lg">Matchup</span><span class="sm">MU</span></button>
-    <label class="loadbtn" title="Open a replay file"><span class="lg">Open replay</span><span class="sm">Open</span><input type="file" id="file" accept=".rpl,.json,application/json" hidden></label>
-    <button id="openlink" title="Open a replay from a web address"><span class="lg">Open link</span><span class="sm">Link</span></button>
     <button type="button" id="helpmenu">Help</button>
-    <a class="loadbtn" href="https://github.com/sillypears/Sandbert-s-Basement/issues/new" target="_blank" rel="noopener" title="Report an issue on GitHub"><span class="lg">Open Issue</span><span class="sm">Issue</span></a>
+    <a class="loadbtn" href="https://github.com/sillypears/Sandbert-s-Basement/issues/new" target="_blank" rel="noopener" title="Report an issue on GitHub"><span class="lg">Issue/Idea</span><span class="sm">Issue</span></a>
   </div>
 </header>
 <div id="main">
 <aside id="moves" aria-label="Moves" aria-hidden="true">
-  <div class="bar"><b>Moves</b><div class="chars" id="movechars"></div>
+  <div class="bar"><b>Move List</b><div class="chars" id="movechars"></div>
     <button type="button" id="movesclose" title="Close (M)">&#10005;</button></div>
   <div class="list" id="movelist"></div>
 </aside>
@@ -498,7 +498,7 @@
     <li><b>CC / FH</b>: the game's hit indicators: the crouch-cancel ring, the SDI arrow and the colour flashes on
       characters (the floorhug flash is one).</li>
     <li><b>anim names</b>: the animation and state under each character.</li>
-    <li><b>Moves</b> (button left of the player cards, or <kbd>M</kbd>): every attack each player started, with how
+    <li><b>Move List</b> (button left of the player cards, or <kbd>M</kbd>): every attack each player started, with how
       many times and how often it hit. Click a move to list each use, then click a use to jump to it.
       A use is a <b>hit</b> if it touched another player, whether they were hit, shielded or parried, or
       if a projectile or throw from it did damage. Otherwise it&rsquo;s a <b>whiff</b>. A shielded projectile still
@@ -2000,7 +2000,7 @@ function buildHud() {
   const hud = $("hud"); hud.innerHTML = ""; hudEls = [];
   // the move list drawer's button, at the left of the card row
   const mb = document.createElement("button");
-  mb.type = "button"; mb.id = "movesbtn"; mb.textContent = "Moves";
+  mb.type = "button"; mb.id = "movesbtn"; mb.textContent = "Move List";
   mb.title = "Every attack each player started, how often it hit, and when (M)";
   mb.setAttribute("aria-pressed", String(movesOpen));
   mb.addEventListener("click", () => toggleMoves());
