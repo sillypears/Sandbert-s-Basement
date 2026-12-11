@@ -133,6 +133,8 @@
   #moves .bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   #moves .chars { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
   #moves .chars button { padding: 3px 8px; font-size: 12px; }
+  #movesdl { display: flex; align-items: center; justify-content: center; padding: 4px 7px; }
+  #movesdl svg { width: 16px; height: 16px; }
   #moves .chars button.on { box-shadow: inset 0 0 0 2px currentColor; }
   #moves .list { flex: 1; overflow-y: auto; padding: 0 0 8px; font-size: 13px; }
   #moves .sum { padding: 8px 12px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
@@ -144,8 +146,27 @@
   #moves .row .pc, #moves .row .k { color: var(--muted); font-variant-numeric: tabular-nums; }
   #moves .row .k { min-width: 2.2em; }
   #moves .row.back { color: var(--muted); border-bottom: 1px solid var(--line); }
-  #moves .hit { color: #5fd38d; }
+  #moves .hit, #moves .hurtbox { color: #5fd38d; }
+  #moves .shield { color: #7cc0ff; }
+  #moves .parry { color: #c79bff; }
   #moves .whiff { color: var(--muted); }
+  /* per-move bar: hurtbox / shield / parried shares of the uses (whiffs are the empty rest) */
+  #moves .row .nm { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  #moves .mbar { display: flex; width: 140px; max-width: 100%; height: 4px; border-radius: 2px; overflow: hidden; background: var(--line); }
+  #moves .mbar i { display: block; height: 100%; }
+  #moves .mbar i.hurtbox { background: #5fd38d; }
+  #moves .mbar i.shield { background: #7cc0ff; }
+  #moves .mbar i.parry { background: #c79bff; }
+  /* a move's hitbox windows (Active 1, Active 2, ...), under the move's row */
+  #moves .row.part { padding: 3px 12px 3px 26px; font-size: 12px; color: var(--muted); }
+  #moves .row.part .mbar { width: 110px; height: 3px; }
+  /* a use's parts, coloured by result */
+  #moves .pts { display: flex; flex-wrap: wrap; gap: 4px; }
+  #moves .pt { font-size: 11px; padding: 0 5px; border-radius: 4px; border: 1px solid currentColor; opacity: 0.9; }
+  #moves .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  #moves .chip { padding: 2px 9px; font-size: 12px; border-radius: 999px; background: var(--btn); border: 1px solid var(--line); }
+  #moves .chip.on { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
+  #moves .chip.all { color: var(--text); }
   @media (max-width: 640px) {
     #hud.hasmoves { padding-left: 12px; padding-right: 12px; }
     #movesbtn { position: static; transform: none; }
@@ -389,6 +410,9 @@
 <div id="main">
 <aside id="moves" aria-label="Moves" aria-hidden="true">
   <div class="bar"><b>Move List</b><div class="chars" id="movechars"></div>
+    <button type="button" id="movesdl" title="Download the move breakdown for both players (CSV: opens in Sheets, Excel or Numbers)" aria-label="Download move breakdown">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg></button>
     <button type="button" id="movesclose" title="Close (M)">&#10005;</button></div>
   <div class="list" id="movelist"></div>
 </aside>
@@ -499,10 +523,17 @@
       characters (the floorhug flash is one).</li>
     <li><b>anim names</b>: the animation and state under each character.</li>
     <li><b>Move List</b> (button left of the player cards, or <kbd>M</kbd>): every attack each player started, with how
-      many times and how often it hit. Click a move to list each use, then click a use to jump to it.
-      A use is a <b>hit</b> if it touched another player, whether they were hit, shielded or parried, or
-      if a projectile or throw from it did damage. Otherwise it&rsquo;s a <b>whiff</b>. A shielded projectile still
-      counts as a whiff, because the replay doesn&rsquo;t record what a projectile touched.</li>
+      many times and how often it hit. Click a move to list each use (filter by result), then click a use to jump to it.
+      A use is a <b>hit</b> if it touched another player, or if a projectile or throw from it did damage. A hit is split by
+      what it touched: <b>hurtbox</b> (the player took the hit or was grabbed), <b>shield</b> (they were shielding) or
+      <b>parried</b>. When one use did several, hurtbox counts first. Otherwise it&rsquo;s a <b>whiff</b>. A shielded projectile still
+      counts as a whiff, because the replay doesn&rsquo;t record what a projectile touched. The download button next to
+      &#10005; saves the breakdown for both players as a CSV file (opens in Sheets, Excel or Numbers): a row per move with
+      the counts and every use&rsquo;s frame, time and result. Moves with several hitbox windows (a jab&rsquo;s Active 1 and
+      Active 2, a multi-hit aerial, a rapid jab) also get a line per window, using the window names from the game&rsquo;s
+      attack data: how often each was reached and how often it hit. &ldquo;No hitbox window reached&rdquo; counts uses that
+      ended before any (hit out of it, grabbed or cancelled), and &ldquo;hit outside its hitbox windows&rdquo; counts hits from
+      the move&rsquo;s projectile or article.</li>
     <li><b>FLINCH</b> (always shown): a character is in one of the game&rsquo;s flinch states (FlinchLight or FlinchHeavy),
       hitstun where they stay on the ground. A hit taken while flinching says &ldquo;hit during flinch&rdquo; in its DI text.
       &ldquo;Floorhug blocked&rdquo; means the game won&rsquo;t let that hit be floorhugged: it does this when the player was
@@ -704,7 +735,7 @@ function load(doc, name) {
   // every match intro is 120 frames: open at the last intro frame
   setFrame(Math.min(INTRO_FRAMES - 1, R.frame_count - 1));
   mubSetup();
-  for (const p of new Set(R.characters.map((c) => c.pack))) RR.loadChar(p).then(() => draw());
+  for (const p of new Set(R.characters.map((c) => c.pack))) RR.loadChar(p).then(() => { draw(); if (movesOpen) renderMoves(); });
   if (R.articles && R.articles.length) {
     RR.loadArticles().then(() => draw());
     // article outlines per owning character (chars/<name>.articles.js; not every
@@ -869,11 +900,21 @@ function setFrame(f) {
 //    GrabPartnerEntityIndex becomes another player (a grab), or a player's damage goes up
 //    with their HitData.Attack = this attack and LastHitboxPlayerIndex = this player (a
 //    projectile or throw hit, given to the latest use of that attack)
-let movesOpen = false, movesCi = 0, movesAtk = null;
+let movesOpen = false, movesCi = 0, movesAtk = null, movesFilter = "all";
 function stateName(s) { return (R.character_states || RR.CHARACTER_STATES || {})[s]; }
+// What a contact touched, from the victim's GlobalHurtboxState on the contact frame: the
+// game's hit processing (1.8.0) sends a Shielding victim to HandleShieldHit and a Parrying
+// one to HandleParriedHit (both add the victim to the attacker's EntitiesHitDuringWindow,
+// like a normal hit). Anything else is a hit on the hurtbox.
+const MOVE_KINDS = ["hurtbox", "shield", "parry"];        // a use's kind: the first it made
+function contactKind(v, f) {
+  const n = hurtName(v && v.hurt_global ? v.hurt_global[f] : null);
+  return n === "Shielding" ? "shield" : n === "Parrying" || n === "ProjectileParrying" ? "parry" : "hurtbox";
+}
 function computeMoves() {
   const chars = R.characters, n = R.frame_count, names = R.attack_names || {};
   const bySlot = new Map(chars.filter((c) => !c.ownerChar).map((c) => [c.slot, c]));
+  const byEntity = new Map(chars.map((c) => [c.entity, c]));
   for (const c of chars) {
     c.moves = null;
     if (c.ownerChar || !c.attacks_performed || !c.attack) continue;
@@ -884,15 +925,22 @@ function computeMoves() {
     for (let f = 1; f < n; f++) {
       const ap = c.attacks_performed[f], ap0 = c.attacks_performed[f - 1];
       if (ap != null && ap0 != null && ap > ap0 && c.attack[f] != null) {
-        cur = { attack: c.attack[f], start: f, end: f, hit: false };
+        // wins: the attack windows the use went through ({ wi, f } on each change; the
+        // replay's Window), contacts: { f, kind } (for the parts of a move, see useParts)
+        cur = { attack: c.attack[f], start: f, end: f, kinds: new Set(), wins: [], contacts: [] };
         uses.push(cur);
       } else if (cur && stateName(c.state[f]) === "Attack" && c.attack[f] === cur.attack) cur.end = f;
       else cur = null;
       if (!cur) continue;
+      const wi = c.window ? c.window[f] : null, lastWin = cur.wins[cur.wins.length - 1];
+      if (wi != null && (!lastWin || lastWin.wi !== wi || (c.window_timer && c.window_timer[f] === 0 && c.window_timer[f - 1] !== 0)))
+        cur.wins.push({ wi, f });                 // a new window, or the same one entered again (a loop)
       const hl = c.hit_list && c.hit_list[f], hl0 = (c.hit_list && c.hit_list[f - 1]) || [];
-      if (hl && hl.some((e) => foes.has(e) && !hl0.includes(e))) cur.hit = true;
+      if (hl) for (const e of hl) if (foes.has(e) && !hl0.includes(e)) {
+        const k = contactKind(byEntity.get(e), f); cur.kinds.add(k); cur.contacts.push({ f, kind: k });
+      }
       const gp = c.grab_partner && c.grab_partner[f], gp0 = c.grab_partner && c.grab_partner[f - 1];
-      if (gp != null && gp >= 0 && gp !== gp0 && foes.has(gp)) cur.hit = true;
+      if (gp != null && gp >= 0 && gp !== gp0 && foes.has(gp)) { cur.kinds.add("hurtbox"); cur.contacts.push({ f, kind: "hurtbox" }); }  // a grab
     }
     c.moves = { uses };
   }
@@ -905,20 +953,88 @@ function computeMoves() {
       if (!a || a === o || a === o.ownerChar || !a.moves) continue;
       const us = a.moves.uses;
       for (let i = us.length - 1; i >= 0; i--)
-        if (us[i].start <= f && us[i].attack === o.attack[f]) { us[i].hit = true; break; }
+        if (us[i].start <= f && us[i].attack === o.attack[f]) { us[i].kinds.add("hurtbox"); us[i].contacts.push({ f, kind: "hurtbox" }); break; }
     }
   }
   for (const c of chars) {                       // per attack, most used first
     if (!c.moves) continue;
     const g = new Map();
     for (const u of c.moves.uses) {
+      u.kind = MOVE_KINDS.find((k) => u.kinds.has(k)) || "whiff";
+      u.hit = u.kind !== "whiff";
       const name = names[u.attack] ?? "attack " + u.attack;
-      if (name === "Intro") continue;            // the match entrance, not a player's choice
-      if (!g.has(name)) g.set(name, { name, uses: [], hits: 0 });
-      const e = g.get(name); e.uses.push(u); if (u.hit) e.hits++;
+      if (name === "Intro" || name === "None") continue;   // the match entrance / no attack: not a player's move
+      if (!g.has(name)) g.set(name, { name, uses: [], hits: 0, n: { hurtbox: 0, shield: 0, parry: 0, whiff: 0 } });
+      const e = g.get(name); e.uses.push(u); e.n[u.kind]++; if (u.hit) e.hits++;
     }
     c.moves.groups = [...g.values()].sort((a, b) => b.uses.length - a.uses.length || a.name.localeCompare(b.name));
   }
+}
+const KIND_LABEL = { hurtbox: "hurtbox", shield: "shield", parry: "parried", whiff: "whiff" };
+// "36 hurtbox · 8 shield · 53 whiff" (parried only when there is any)
+function kindText(n) {
+  return ["hurtbox", "shield", "parry", "whiff"].filter((k) => k !== "parry" || n.parry)
+    .map((k) => '<span class="' + k + '">' + n[k] + " " + KIND_LABEL[k] + "</span>").join(" · ");
+}
+// The parts of a use: the attack windows it went through that have hitboxes (the character's
+// attack data: window names like "Active 1", "Active 2", "Rapid Active 3"), in order, each
+// with the best contact made while the attacker was in that window. null until the
+// character's pack has loaded (it loads just after the replay).
+function useParts(c, u) {
+  if (u.parts !== undefined) return u.parts;
+  if (!RR.chars || !RR.chars[c.pack || c.character]) return null;
+  let att = null;
+  // from the second frame: on its first frame the replay still names the previous animation
+  for (let f = u.start + 1; f <= Math.max(u.end, u.start + 1) && !att; f++) { const p = animFrame(c, f); if (p && p.att) att = p.att; }
+  if (!att) return (u.parts = null);
+  const parts = [];
+  u.wins.forEach((w, i) => {
+    const win = att.windows[w.wi]; if (!win || !win.hits.length) return;
+    const end = i + 1 < u.wins.length ? u.wins[i + 1].f - 1 : u.end;
+    const kinds = new Set(u.contacts.filter((x) => x.f >= w.f && x.f <= end).map((x) => x.kind));
+    parts.push({ name: win.name || "window " + w.wi, wi: w.wi, f: w.f, end, kind: MOVE_KINDS.find((k) => kinds.has(k)) || "whiff" });
+  });
+  // contacts outside every hitbox window: a projectile or article of the move, or a throw
+  const out = new Set(u.contacts.filter((x) => !parts.some((p) => x.f >= p.f && x.f <= p.end)).map((x) => x.kind));
+  u.outside = MOVE_KINDS.find((k) => out.has(k)) || null;
+  return (u.parts = parts);
+}
+// a move's parts over all its uses (each time a part was reached counts once), in window order
+function moveParts(c, g) {
+  const m = new Map(); let any = false, none = [], outside = [];
+  for (const u of g.uses) {
+    const ps = useParts(c, u); if (!ps) continue; any = true;
+    if (!ps.length && !u.outside) none.push(u);   // ended (hit, grabbed, cancelled) before any hitbox window
+    if (u.outside) outside.push(u);
+    for (const p of ps) {
+      if (!m.has(p.name)) m.set(p.name, { name: p.name, wi: p.wi, times: 0, hits: 0, n: { hurtbox: 0, shield: 0, parry: 0, whiff: 0 }, at: [] });
+      const e = m.get(p.name); e.times++; e.n[p.kind]++; if (p.kind !== "whiff") e.hits++; e.at.push(p);
+    }
+  }
+  if (!any) return null;
+  const parts = [...m.values()].sort((a, b) => a.wi - b.wi);
+  parts.none = none;                              // uses that reached no hitbox window and hit nothing
+  parts.outside = outside;                        // uses that hit outside their hitbox windows
+  return parts;
+}
+const NO_PART = "no hitbox window reached", OUT_PART = "hit outside its hitbox windows";
+// break a move down when it has several hitbox windows, or some uses reached none or hit outside them
+// (only for moves that have hitbox windows at all: throws hit without one)
+function showParts(parts) { return !!parts && parts.length > 0 && (parts.length > 1 || parts.none.length > 0 || parts.outside.length > 0); }
+// a use's parts, each coloured by its result (for moves with more than one hitbox window)
+function partsLine(c, u, multi) {
+  const ps = useParts(c, u);
+  if (!ps || !multi) return "";
+  const outside = u.outside ? '<span class="pt ' + u.outside + '" title="' + OUT_PART + ": hit · " + KIND_LABEL[u.outside] +
+    '">projectile / other</span>' : "";
+  if (!ps.length) return '<span class="pts">' + (outside || '<span class="pt whiff">' + NO_PART + "</span>") + "</span>";
+  return '<span class="pts">' + ps.map((p) => '<span class="pt ' + p.kind + '" title="' + esc(p.name) + ": " +
+    (p.kind === "whiff" ? "whiff" : "hit · " + KIND_LABEL[p.kind]) + '">' + esc(p.name) + "</span>").join("") + outside + "</span>";
+}
+// thin bar: each kind's share of the uses
+function kindBar(n, total) {
+  return '<span class="mbar">' + ["hurtbox", "shield", "parry"].map((k) => n[k]
+    ? '<i class="' + k + '" style="width:' + (100 * n[k] / total).toFixed(1) + '%"></i>' : "").join("") + "</span>";
 }
 function movesChars() { return R ? R.characters.filter((c) => !c.ownerChar && c.moves) : []; }
 function pct(h, n) { return n ? Math.round((100 * h) / n) + "%" : "-"; }
@@ -942,19 +1058,47 @@ function renderMoves() {
   const c = cs[movesCi], groups = c.moves.groups, g = groups.find((x) => x.name === movesAtk);
   let html;
   if (!g) {
-    movesAtk = null;
+    movesAtk = null; movesFilter = "all";
     const total = groups.reduce((s, x) => s + x.uses.length, 0), hits = groups.reduce((s, x) => s + x.hits, 0);
-    html = '<div class="sum">' + esc(c.character) + " · " + total + " attacks · " + hits + " hit (" + pct(hits, total) + ")</div>" +
-      groups.map((x) => '<button type="button" class="row" data-atk="' + esc(x.name) + '"><span>' + esc(x.name) +
-        '</span><span class="n">' + x.uses.length + ' <span class="pc">(' + pct(x.hits, x.uses.length) + ")</span></span></button>").join("");
+    const n = { hurtbox: 0, shield: 0, parry: 0, whiff: 0 };
+    for (const x of groups) for (const k in n) n[k] += x.n[k];
+    html = '<div class="sum">' + esc(c.character) + " · " + total + " attacks · " + hits + " hit (" + pct(hits, total) + ")<br>" +
+      kindText(n) + "</div>" +
+      groups.map((x) => {
+        const tip = (n) => ["hurtbox", "shield", "parry", "whiff"].filter((k) => k !== "parry" || n.parry).map((k) => n[k] + " " + KIND_LABEL[k]).join(", ");
+        const parts = moveParts(c, x);
+        return '<button type="button" class="row" data-atk="' + esc(x.name) + '" title="' + tip(x.n) +
+          '"><span class="nm">' + esc(x.name) + kindBar(x.n, x.uses.length) + '</span><span class="n">' + x.uses.length +
+          ' <span class="pc">(' + pct(x.hits, x.uses.length) + ")</span></span></button>" +
+          // a move with several hitbox windows: one line per window (times reached, hit %)
+          (showParts(parts) ? parts.map((p) => '<button type="button" class="row part" data-atk="' + esc(x.name) +
+            '" title="' + esc(p.name) + ": reached " + p.times + "×; " + tip(p.n) + '"><span class="nm">' + esc(p.name) +
+            kindBar(p.n, p.times) + '</span><span class="n">' + p.times + ' <span class="pc">(' + pct(p.hits, p.times) +
+            ")</span></span></button>").join("") +
+            // uses that ended before any hitbox window (hit out of it, grabbed, cancelled)
+            (parts.none.length ? '<button type="button" class="row part" data-atk="' + esc(x.name) + '" title="Ended before any hitbox ' +
+              'window: hit out of it, grabbed or cancelled"><span class="nm">' + NO_PART + '</span><span class="n">' +
+              parts.none.length + "</span></button>" : "") +
+            // hits from outside the hitbox windows: the move's projectile or article (counted for the move above)
+            (parts.outside.length ? '<button type="button" class="row part" data-atk="' + esc(x.name) + '" title="Hit while the ' +
+              'attacker was outside the move\'s hitbox windows: a projectile or article from it, or a throw"><span class="nm">' + OUT_PART +
+              '</span><span class="n hurtbox">' + parts.outside.length + "</span></button>" : "") : "");
+      }).join("");
   } else {
+    // filter chips: all, then each kind this move has
+    const chips = ["all", "hurtbox", "shield", "parry", "whiff"].filter((k) => k === "all" || g.n[k])
+      .map((k) => '<button type="button" class="chip ' + k + (movesFilter === k ? " on" : "") + '" data-filter="' + k + '">' +
+        (k === "all" ? "all " + g.uses.length : g.n[k] + " " + KIND_LABEL[k]) + "</button>").join("");
+    if (movesFilter !== "all" && !g.n[movesFilter]) movesFilter = "all";
+    const gp = moveParts(c, g), multi = showParts(gp);
     html = '<button type="button" class="row back" data-back="1">&larr; All moves</button>' +
       '<div class="sum">' + esc(g.name) + " · " + g.uses.length + (g.uses.length === 1 ? " use · " : " uses · ") + g.hits +
-      " hit (" + pct(g.hits, g.uses.length) + ")</div>" +
-      g.uses.map((u, k) => '<button type="button" class="row use" data-f="' + u.start + '" data-e="' + u.end + '">' +
-        '<span class="k">' + (k + 1) + "</span><span>frame " + u.start +
-        (R.clock_cs && R.clock_cs[u.start] != null ? " · " + fmtClock(R.clock_cs[u.start]) : "") + "</span>" +
-        '<span class="n ' + (u.hit ? "hit" : "whiff") + '">' + (u.hit ? "hit" : "whiff") + "</span></button>").join("");
+      " hit (" + pct(g.hits, g.uses.length) + ")</div><div class=\"chips\">" + chips + "</div>" +
+      g.uses.map((u, k) => movesFilter !== "all" && u.kind !== movesFilter ? "" :
+        '<button type="button" class="row use" data-f="' + u.start + '" data-e="' + u.end + '">' +
+        '<span class="k">' + (k + 1) + '</span><span class="nm"><span>frame ' + u.start +
+        (R.clock_cs && R.clock_cs[u.start] != null ? " · " + fmtClock(R.clock_cs[u.start]) : "") + "</span>" + partsLine(c, u, multi) + "</span>" +
+        '<span class="n ' + u.kind + '">' + (u.hit ? "hit · " : "") + KIND_LABEL[u.kind] + "</span></button>").join("");
   }
   $("movelist").innerHTML = html;
   markMovesFrame();
@@ -965,11 +1109,54 @@ function markMovesFrame() {
     r.classList.toggle("cur", frame >= +r.dataset.f && frame <= +r.dataset.e);
 }
 $("movesclose").addEventListener("click", () => toggleMoves(false));
+// Move breakdown download: one CSV for every player. A row per move (most used first) with
+// the counts and each use as "frame clock result"; then a totals row per player.
+function movesCsv() {
+  const q = (v) => { const s = String(v ?? ""); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const head = ["player", "character", "move", "uses", "hits", "hit %", "hurtbox", "shield", "parried", "whiff", "uses (frame clock result)"];
+  const rows = [head];
+  for (const c of movesChars()) {
+    const tot = { uses: 0, hits: 0, hurtbox: 0, shield: 0, parry: 0, whiff: 0 };
+    for (const g of c.moves.groups) {
+      const n = g.uses.length;
+      const at = (f) => f + (R.clock_cs && R.clock_cs[f] != null ? " " + fmtClock(R.clock_cs[f]) : "");
+      rows.push([nameOf(c), c.character, g.name, n, g.hits, pct(g.hits, n), g.n.hurtbox, g.n.shield, g.n.parry, g.n.whiff,
+        g.uses.map((u) => at(u.start) + " " + KIND_LABEL[u.kind]).join("; ")]);
+      // a move with several hitbox windows: a row per window ("uses" = times it was reached)
+      const parts = moveParts(c, g);
+      if (showParts(parts)) {
+        for (const p of parts)
+          rows.push([nameOf(c), c.character, g.name + " · " + p.name, p.times, p.hits, pct(p.hits, p.times), p.n.hurtbox, p.n.shield,
+            p.n.parry, p.n.whiff, p.at.map((x) => at(x.f) + " " + KIND_LABEL[x.kind]).join("; ")]);
+        if (parts.none.length)
+          rows.push([nameOf(c), c.character, g.name + " · " + NO_PART, parts.none.length, 0, "", "", "", "", "",
+            parts.none.map((u) => at(u.start)).join("; ")]);
+        if (parts.outside.length)
+          rows.push([nameOf(c), c.character, g.name + " · " + OUT_PART, parts.outside.length, parts.outside.length, "",
+            parts.outside.filter((u) => u.outside === "hurtbox").length, parts.outside.filter((u) => u.outside === "shield").length,
+            parts.outside.filter((u) => u.outside === "parry").length, "", parts.outside.map((u) => at(u.start) + " " + KIND_LABEL[u.outside]).join("; ")]);
+      }
+      tot.uses += n; tot.hits += g.hits; for (const k of ["hurtbox", "shield", "parry", "whiff"]) tot[k] += g.n[k];
+    }
+    rows.push([nameOf(c), c.character, "(all moves)", tot.uses, tot.hits, pct(tot.hits, tot.uses), tot.hurtbox, tot.shield, tot.parry, tot.whiff, ""]);
+  }
+  return rows.map((r) => r.map(q).join(",")).join("\r\n") + "\r\n";
+}
+$("movesdl").addEventListener("click", (e) => {
+  e.currentTarget.blur();
+  if (!movesChars().length) return;
+  const blob = new Blob(["﻿" + movesCsv()], { type: "text/csv" });   // BOM: Excel reads it as UTF-8
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = String(R.file || "replay").replace(/\.(rpl|json)$/i, "") + "-moves.csv"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
 $("movechars").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-i]"); if (!b) return;
   movesCi = +b.dataset.i; movesAtk = null; renderMoves();
 });
 $("movelist").addEventListener("click", (e) => {
+  const chip = e.target.closest("button[data-filter]");
+  if (chip) { movesFilter = chip.dataset.filter; renderMoves(); return; }
   const r = e.target.closest(".row"); if (!r) return;
   if (r.dataset.back) { movesAtk = null; renderMoves(); $("movelist").scrollTop = 0; }
   else if (r.dataset.atk != null) { movesAtk = r.dataset.atk; renderMoves(); $("movelist").scrollTop = 0; }
@@ -2446,11 +2633,21 @@ function openNet() {
       (Rs.set && Rs.set.wins_required ? " · " + Rs.set.format.replace("bo", "Bo") + " game " + Rs.set.game + ", set " + Rs.players.map((p) => p.set_wins ?? "-").join("–") : "") + ".";
     let h = (where ? "<p>" + esc(where) + "</p>" : "") + (resText ? "<p>" + esc(resText) + "</p>" : "") + "<p class='note'>" + (R.network.online ? "Online match." : "Local match: ping and timing aren't meaningful.") +
       " Frames: the first " + 30 + " are skipped (joining).</p><div class='tw'><table><tr><th>Player</th><th>Ping (median, max)</th>" +
-      "<th>Sim time behind frame (median, max)</th><th>Frames where it didn't advance</th><th>Stretches over median + 3</th></tr>";
+      "<th title=\"How far the player's game state trailed the recording: the record's frame minus their 'sim time' value from the snapshot. Higher is further behind; the cause (connection vs. their own PC) isn't in the replay, so it isn't proof of a network problem.\">Behind in frames (median, max)</th>" +
+      "<th title=\"Snapshots where 'behind' grew by more than 0.75 of a frame at once. The 0.75 is a threshold we chose - a rough heuristic, not a stall the game reports.\">Behind jumps</th>" +
+      "<th title=\"Runs where 'behind' stayed more than 3 frames above this player's own median (gaps under 15 frames joined).\">Long behind-stretches</th></tr>";
     for (const p of S.players) h += "<tr><td>" + esc(p.label) + "</td><td>" + f2(p.ping[1]) + " ms, " + f2(p.ping[2]) + " ms</td><td>" +
       f2(p.behind[0]) + ", " + f2(p.behind[2]) + "</td><td>" + p.stalls + "</td><td>" + p.lateEvents +
       (p.lateEvents ? " (longest " + (p.longestLate / 60).toFixed(2) + " s)" : "") + "</td></tr>";
-    h += "</table></div><h3>Events (click to jump)</h3>";
+    h += "</table></div>" +
+      "<details class='note' style='margin:8px 0'><summary style='cursor:pointer'>What these columns mean</summary>" +
+      "<ul style='margin:6px 0 0 18px;padding:0'>" +
+      "<li><b>Ping</b>: the game&rsquo;s own reported ping for each player, in ms.</li>" +
+      "<li><b>Behind in frames</b>: how far that player&rsquo;s game state trailed the recording. Higher is further behind. Whether it&rsquo;s their connection or their own PC isn&rsquo;t in the replay, so a high number is not proof of a network problem.</li>" +
+      "<li><b>Behind jumps</b>: snapshots where &ldquo;behind&rdquo; grew by more than 0.75 of a frame at once. The 0.75 is a threshold we chose &mdash; a rough heuristic, not a stall the game reports.</li>" +
+      "<li><b>Long behind-stretches</b>: runs where &ldquo;behind&rdquo; stayed more than 3 frames above that player&rsquo;s own median.</li>" +
+      "</ul><p style='margin:6px 0 0 0'>Only the raw numbers (ping, and each player&rsquo;s &ldquo;sim time&rdquo;) come from the replay. &ldquo;Behind&rdquo; and the counts are worked out here, and what sim time represents isn&rsquo;t confirmed in the game&rsquo;s code.</p></details>" +
+      "<h3>Events (click to jump)</h3>";
     if (!S.events.length) h += "<p class='note'>None found.</p>";
     else h += "<div class='evs'>" + S.events.slice(0, 200).map((e) => "<button class='ev' data-f='" + e.frame + "'>" + e.frame +
       (R.clock_cs && R.clock_cs[e.frame] != null ? " · " + fmtClock(R.clock_cs[e.frame]) : "") + " — " + esc(e.text) +

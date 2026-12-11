@@ -376,7 +376,7 @@
     md.push(table(["", ""], rows));
 
     md.push("## Players", "");
-    md.push(table(["Player", "Ping min / median / max", "Sim time behind frame: median / 99% / max (frames)", "Frames where sim time didn't advance", "Stretches over median + " + LATE + " (longest)", "Ping rises", "Disconnected frames", "Replay auto-save"],
+    md.push(table(["Player", "Ping ms (min / median / max)", "Behind in frames (median / 99% / max)", "Behind jumps", "Long behind-stretches (longest)", "Ping rises", "Disconnected frames", "Auto-save"],
       rep.players.map((p) => [p.label, p.ping.map((x) => x == null || !isFinite(x) ? "-" : String(x)).join(" / "),
         p.behind.map(f2).join(" / "), p.stalls + " (" + f2(p.stallsPerMin) + "/min)",
         p.lateEvents + (p.lateEvents ? " (" + secs(p.longestLate) + ")" : ""), String(p.pingSpikes), String(p.disconnectedFrames),
@@ -417,8 +417,8 @@
     md.push("## How to read this", "");
     md.push("Only the field names, enum values and the matching to the log come from the game's code. The rest describes what the values did, not what causes them.", "");
     md.push("- **Ping** is `RivalsPlayerEntity.Ping` for each player, about once per frame. In one match the replay's value equaled the game log's matchmaking ping in milliseconds; in the replays checked it changed about 1 ms at a time.");
-    md.push("- **Sim time behind frame** is each record's frame minus that player's sim time from the SnapNet snapshot. Its meaning isn't confirmed in the game's code. It usually stays near one value per player, and sometimes stops advancing for some frames, then jumps forward.");
-    md.push("- **Frames where sim time didn't advance** counts frames where the behind value grew by more than 0.75 frames (the sim time didn't move forward with the frame). **Stretches over median + " + LATE + "** are runs where it was more than " + LATE + " frames above that player's median (runs less than 15 frames apart are joined). **Ping rises** are runs more than max(10, 25%) above the median ping.");
+    md.push("- **Behind in frames** is how far each player's game state trailed the recording: the record's frame minus that player's \"sim time\" value from the SnapNet snapshot. The sim-time value is read straight from the replay; the subtraction is ours. We can't confirm from the game's code exactly what it means, only that a higher number is further behind. The cause (the connection vs. that player's own PC) isn't in the replay, so a high number is not proof of a network problem.");
+    md.push("- **Behind jumps** counts snapshots where that \"behind\" number grew by more than 0.75 of a frame in one step (the player fell further behind at once). The 0.75 is a threshold we chose, not a game value — this is a rough heuristic, not a stall the game reports. **Long behind-stretches** are runs where \"behind\" stayed more than " + LATE + " frames above that player's own median (gaps under 15 frames joined); the longest is shown. **Ping rises** are runs more than max(10 ms, 25%) above that player's median ping.");
     md.push("- The first " + START + " frames are skipped (the values start with a jump as players join), and ping rises in the first " + secs(PING_SETTLE) + " (ping starts higher after joining).");
     md.push("- **Match type, queue, region, match ID and server ID** come from the replay itself. **Server session** is SnapNet's session id; in the replays checked, the games of one set had the same id.");
     md.push("- **Replay auto-save** is each player's setting as the replay recorded it. In the replays checked, the player who saved the replay had All and the opponent Off; whether that always holds wasn't tested.");
