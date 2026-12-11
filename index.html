@@ -1785,7 +1785,10 @@ function drawHurtboxes(c, f, pose, x, y, face, T, d) {
     const cls = hurtClass(g || (h.bone in per ? hurtName(per[h.bone]) : "Default")); if (!cls) return;
     const ax = T.X(x + face * ends[4 * k]), ay = T.Y(y + ends[4 * k + 1]);
     const bx = T.X(x + face * ends[4 * k + 2]), by = T.Y(y + ends[4 * k + 3]);
-    const r = Math.max(1.5, h.radius * T.s), th = Math.atan2(by - ay, bx - ax);
+    // hurtR: the capsule's radius scale from its bone's scale on this animation frame
+    // (Big Gouie's AN_Big_* animations scale the skeleton; build_pack.js RADIUS_SCALE)
+    const rs = pose.A.hurtR && pose.A.hurtR[pose.fi] ? pose.A.hurtR[pose.fi][k] : 1;
+    const r = Math.max(1.5, h.radius * rs * T.s), th = Math.atan2(by - ay, bx - ax);
     ctx.beginPath();
     ctx.arc(ax, ay, r, th + Math.PI / 2, th + 3 * Math.PI / 2);
     ctx.arc(bx, by, r, th - Math.PI / 2, th + Math.PI / 2);
@@ -2910,13 +2913,25 @@ function openSource(link, frameAt) {
 if (src) openSource(src, startFrame);
 // "Open link": same as ?src=, and the address bar becomes that shareable link
 $("donateBtn").onclick = () => $("donate").showModal();
-$("openlink").onclick = () => { $("linkurl").value = ""; $("linkdlg").showModal(); $("linkurl").focus(); };
+$("openlink").onclick = () => { $("linkurl").value = ""; $("linkdlg").returnValue = ""; $("linkdlg").showModal(); $("linkurl").focus(); };
 $("linkdlg").addEventListener("close", () => {
   const link = $("linkurl").value.trim();
   if ($("linkdlg").returnValue !== "open" || !link) return;
   try { history.replaceState(null, "", location.pathname + "?src=" + encodeURIComponent(link)); } catch (_) {}
   openSource(link, null);
 });
+// every modal dialog closes on a click on its backdrop (outside the box), like Esc. The
+// press has to start outside too, so a text selection dragged out of the box doesn't close it.
+for (const d of document.querySelectorAll("dialog")) {
+  const outside = (e) => {
+    if (e.target !== d) return false;               // a click inside lands on a child
+    const r = d.getBoundingClientRect();            // or on the dialog's own padding
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let downOut = false;
+  d.addEventListener("pointerdown", (e) => { downOut = outside(e); });
+  d.addEventListener("click", (e) => { if (downOut && outside(e)) d.close(""); downOut = false; });
+}
 window.addEventListener("resize", resize);
 resize();
 </script>

@@ -40,7 +40,7 @@
     const uv = () => { let n = 0, m = 1, b; do { b = buf[pos++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; };
     const sv = () => { const n = uv(); return n % 2 ? -(n + 1) / 2 : n / 2; };
     const anims = {};
-    for (const [name, n, hurtLen, rate, pts] of c.anims) {
+    for (const [name, n, hurtLen, rate, pts, hasR] of c.anims) {
       const polys = new Array(n);
       for (let f = 0; f < n; f++) {
         const loops = new Array(uv());
@@ -70,6 +70,11 @@
         hurt[f] = fr;
       }
       anims[name] = rate ? { n, polys, bones, hurt, rate } : { n, polys, bones, hurt };
+      if (hasR) {                                 // per-frame capsule radius scale (packfmt.js)
+        const nc = hurtLen / 4, hurtR = new Array(n), pr = new Array(nc).fill(100);
+        for (let f = 0; f < n; f++) { const fr = new Array(nc); for (let i = 0; i < nc; i++) { pr[i] += sv(); fr[i] = pr[i] / 100; } hurtR[f] = fr; }
+        anims[name].hurtR = hurtR;
+      }
     }
     if (pos !== buf.length) throw new Error("pack data length mismatch");
     const { data, format, anims: _list, bones: _bones, ...meta } = c;
