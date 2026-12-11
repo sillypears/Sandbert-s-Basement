@@ -1050,7 +1050,7 @@
         c.shield_charges = plain(v.ShieldFieldCharges); c.time_power = plain(v.TimePowerActive);
         c.overlays = plain(v.Overlays);   // colour flashes on the model (as timeline.py)
         c.rewinding = plain(v.bUsingRewindAttack);
-        c.hurt_info = (plain(v.HurtboxInfo) || []).filter(isPlainObj).map((h) => [h.HurtboxBoneName, h.HurtboxState]);
+        c.hurt_info = (plain(v.HurtboxInfo) || []).filter(isPlainObj).map((h) => [h.HurtboxBoneName, h.HurtboxState, h.HurtboxActive ? 1 : 0]);
         const ih = plain(v.InputHistory) || {};
         c.inputs_down = ih.InputsDown;
         c.stick = Array.isArray(ih.JoystickHistory) ? ih.JoystickHistory[ih.LatestJoystickIndex] : null;
@@ -1234,8 +1234,17 @@
         const extra = { afterimage: aiOut, trails, shield_charges: c.shield_charges ?? null, time_power: c.time_power ?? null, rewinding: c.rewinding ?? null };
         for (const [key, val] of Object.entries(extra)) if (val != null || key in col) put(key, val);
         const hi = c.hurt_info || [], cur = chars.get(c.entity);
-        if (!cur.hurt_names) cur.hurt_names = hi.map((h) => h[0]);
-        put("hurt_states", JSON.stringify(hi.map((h) => h[0])) === JSON.stringify(cur.hurt_names) ? hi.map((h) => h[1]) : null);
+        // as Python: hurt_names is the union of every name seen (first-seen order); each
+        // frame's arrays line up with it, null = not in that frame's list, first entry of a
+        // name listed twice is kept
+        if (!cur.hurt_names) cur.hurt_names = [];
+        if (hi.length) {
+          for (const h of hi) if (!cur.hurt_names.includes(h[0])) cur.hurt_names.push(h[0]);
+          const L = cur.hurt_names.length, st = new Array(L).fill(null), act = new Array(L).fill(null), done = new Set();
+          for (const h of hi) { const j = cur.hurt_names.indexOf(h[0]); if (!done.has(j)) { done.add(j); st[j] = h[1]; act[j] = h[2]; } }
+          put("hurt_states", st);
+          put("hurt_active", act);   // HurtboxActive: temporary hurtboxes are off until a move turns them on
+        } else { put("hurt_states", null); put("hurt_active", null); }
         put("inputs", num(c.inputs_down)); put("pressed", num(c.inputs_pressed));
         const st = Array.isArray(c.stick) ? c.stick : [null, null], cs = Array.isArray(c.c_stick) ? c.c_stick : [null, null];
         // as Python: stick_info rounds to 4 places, compact then to 3

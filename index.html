@@ -1230,6 +1230,7 @@ function draw() {
     }
     ctx.restore();
   }
+  drawSlipstreams(T, d, W, H, stage);
   // characters: silhouette (from chars/<name>.js), ECB diamond, hitboxes
   const showSil = $("showSil").checked, showEcb = $("showEcb").checked, showHurt = $("showHurt").checked,
     showHit = $("showHit").checked, showAnim = $("showAnim").checked, showInd = $("showInd").checked;
@@ -1773,9 +1774,14 @@ function drawHurtboxes(c, f, pose, x, y, face, T, d) {
   const pack = RR.chars[c.pack || c.character], caps = pack.hurtboxes || [], ends = pose.A.hurt[pose.fi];
   if (!ends) return;
   const g = hurtOverride(c.hurt_global ? c.hurt_global[f] : null);
-  const per = {};
-  if (c.hurt_names && c.hurt_states && c.hurt_states[f]) c.hurt_names.forEach((n, i) => { if (!(n in per)) per[n] = c.hurt_states[f][i]; });
+  const per = {}, perA = {};
+  // hurt_names is the union of names seen; null / missing = not in this frame's HurtboxInfo
+  if (c.hurt_names && c.hurt_states && c.hurt_states[f]) c.hurt_names.forEach((n, i) => { const v = c.hurt_states[f][i]; if (v != null && !(n in per)) per[n] = v; });
+  // per-frame HurtboxActive, for default-off (temporary) hurtboxes like Wrastor's Spine2_M
+  if (c.hurt_names && c.hurt_active && c.hurt_active[f]) c.hurt_names.forEach((n, i) => { const v = c.hurt_active[f][i]; if (v != null && !(n in perA)) perA[n] = v; });
   caps.forEach((h, k) => {
+    // a default-off hurtbox (CD HurtboxActive=false) draws only on frames the replay marks it active
+    if (h.temp && !perA[h.bone]) return;
     const cls = hurtClass(g || (h.bone in per ? hurtName(per[h.bone]) : "Default")); if (!cls) return;
     const ax = T.X(x + face * ends[4 * k]), ay = T.Y(y + ends[4 * k + 1]);
     const bx = T.X(x + face * ends[4 * k + 2]), by = T.Y(y + ends[4 * k + 3]);
@@ -1956,6 +1962,40 @@ function hull2d(flat) {
   for (const p of P) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
   for (let k = P.length - 1; k >= 0; k--) { const p = P[k]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
   return lo.slice(0, -1).concat(up.slice(0, -1)).flat();
+}
+// Wrastor's Fspecial Slipstream: the area where it counts as "in Slipstream". From
+// Wrastor_IsInSlipstream (1.8.0 exe, 0x146836B80): a Slipstream article with Window <= 2
+// counts; Wrastor is in it when |his ECB centre y - its y| <= 134 and
+// (his x - its x) * its facing <= 0, i.e. at or behind its front end, with no rear limit.
+// Any Slipstream counts, whoever owns it. Window names: ART_Wra_Slipstream.json.
+const SLIP_WINDOWS = ["Intro", "Active", "Outro", "Cooldown", "Cooldown Outro"];
+function drawSlipstreams(T, d, W, H, stage) {
+  if (!R.articles) return;
+  for (const a of R.articles) {
+    if (a.type !== "slipstream") continue;
+    const i = frame - a.start;
+    if (i < 0 || i >= a.x.length || a.x[i] == null || a.y[i] == null) continue;
+    const x = a.x[i], y = a.y[i], face = a.facing[i] || 1, win = a.window[i];
+    const counts = win != null && win <= 2;
+    const ownerId = a.owners && a.owners[i] != null ? a.owners[i] : a.owner;
+    const owner = R.characters.find((c) => c.entity === ownerId);
+    const col = owner ? slotColor(owner.slot) : "#c8c8c8";
+    // runs back from the front end to the blast zone (no limit in the code)
+    const far = stage ? (face > 0 ? -stage.side : stage.side) : (face > 0 ? -1e5 : 1e5);
+    const xa = Math.max(0, Math.min(W, T.X(x))), xb = Math.max(0, Math.min(W, T.X(far)));
+    const top = T.Y(y + 134), bot = T.Y(y - 134);
+    // the band is where Wrastor's ECB centre has to be (+-134), not the effect's art
+    ctx.fillStyle = col + (counts ? "4d" : "1a");     // 30% while it counts, 10% otherwise
+    ctx.fillRect(Math.min(xa, xb), Math.min(top, bot), Math.abs(xb - xa), Math.abs(bot - top));
+    ctx.beginPath(); ctx.moveTo(T.X(x), top); ctx.lineTo(T.X(x), bot);   // front end
+    ctx.lineWidth = 2 * d; ctx.strokeStyle = col + (counts ? "cc" : "66"); ctx.stroke();
+    // labels at the front end, kept on screen when the front end is off it
+    ctx.font = 10 * d + "px system-ui, sans-serif"; ctx.textAlign = face > 0 ? "right" : "left";
+    ctx.fillStyle = col;
+    const lx = Math.max(4 * d, Math.min(W - 4 * d, xa - face * 4 * d));
+    ctx.fillText("Slipstream · " + (SLIP_WINDOWS[win] ?? "window " + win), lx, top + 12 * d);
+    ctx.fillText("ECB centre within 134", lx, top + 24 * d);
+  }
 }
 function drawArticles(T, d, hitLabels, showHit, showHurt, showAnim) {
   if (!R.articles || !R.articles.length) return;
