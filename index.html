@@ -138,6 +138,7 @@
   #moves .chars button.on { box-shadow: inset 0 0 0 2px currentColor; }
   #moves .list { flex: 1; overflow-y: auto; padding: 0 0 8px; font-size: 13px; }
   #moves .sum { padding: 8px 12px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
+  #moves .mcat { padding: 9px 12px 3px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
   #moves .row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 12px; margin: 0;
     background: none; border: 0; border-radius: 0; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
   #moves .row:hover { background: var(--btn); }
@@ -906,6 +907,18 @@ function stateName(s) { return (R.character_states || RR.CHARACTER_STATES || {})
 // game's hit processing (1.8.0) sends a Shielding victim to HandleShieldHit and a Parrying
 // one to HandleParriedHit (both add the victim to the attacker's EntitiesHitDuringWindow,
 // like a normal hit). Anything else is a hit on the hurtbox.
+// Move category by ERivalsCharacterAttack enum value, in display order (1-5 normals,
+// 6-8 strongs, 9-14 aerials, 15-22 specials incl. air, 23-31 grabs/throws/pummels,
+// 32-35 ledge/getup, else other). Used to group the move list by type.
+function moveCategory(atk) {
+  if (atk >= 1 && atk <= 5) return { rank: 0, label: "Normals" };
+  if (atk >= 6 && atk <= 8) return { rank: 1, label: "Strongs" };
+  if (atk >= 9 && atk <= 14) return { rank: 2, label: "Aerials" };
+  if (atk >= 15 && atk <= 22) return { rank: 3, label: "Specials" };
+  if (atk >= 23 && atk <= 31) return { rank: 4, label: "Grabs & throws" };
+  if (atk >= 32 && atk <= 35) return { rank: 5, label: "Ledge & getup" };
+  return { rank: 6, label: "Other" };
+}
 const MOVE_KINDS = ["hurtbox", "shield", "parry"];        // a use's kind: the first it made
 function contactKind(v, f) {
   const n = hurtName(v && v.hurt_global ? v.hurt_global[f] : null);
@@ -964,10 +977,12 @@ function computeMoves() {
       u.hit = u.kind !== "whiff";
       const name = names[u.attack] ?? "attack " + u.attack;
       if (name === "Intro" || name === "None") continue;   // the match entrance / no attack: not a player's move
-      if (!g.has(name)) g.set(name, { name, uses: [], hits: 0, n: { hurtbox: 0, shield: 0, parry: 0, whiff: 0 } });
+      if (!g.has(name)) g.set(name, { name, atk: u.attack, uses: [], hits: 0, n: { hurtbox: 0, shield: 0, parry: 0, whiff: 0 } });
       const e = g.get(name); e.uses.push(u); e.n[u.kind]++; if (u.hit) e.hits++;
     }
-    c.moves.groups = [...g.values()].sort((a, b) => b.uses.length - a.uses.length || a.name.localeCompare(b.name));
+    // grouped by move type (normals, strongs, aerials, specials, grabs, ledge), then in the
+    // game's own move order within each type (the ERivalsCharacterAttack enum value)
+    c.moves.groups = [...g.values()].sort((a, b) => moveCategory(a.atk).rank - moveCategory(b.atk).rank || a.atk - b.atk);
   }
 }
 const KIND_LABEL = { hurtbox: "hurtbox", shield: "shield", parry: "parried", whiff: "whiff" };
@@ -1064,10 +1079,13 @@ function renderMoves() {
     for (const x of groups) for (const k in n) n[k] += x.n[k];
     html = '<div class="sum">' + esc(c.character) + " · " + total + " attacks · " + hits + " hit (" + pct(hits, total) + ")<br>" +
       kindText(n) + "</div>" +
-      groups.map((x) => {
+      groups.map((x, i) => {
+        // a category header whenever the move type changes down the list
+        const cat = moveCategory(x.atk), head = cat.label !== (i ? moveCategory(groups[i - 1].atk).label : null)
+          ? '<div class="mcat">' + esc(cat.label) + "</div>" : "";
         const tip = (n) => ["hurtbox", "shield", "parry", "whiff"].filter((k) => k !== "parry" || n.parry).map((k) => n[k] + " " + KIND_LABEL[k]).join(", ");
         const parts = moveParts(c, x);
-        return '<button type="button" class="row" data-atk="' + esc(x.name) + '" title="' + tip(x.n) +
+        return head + '<button type="button" class="row" data-atk="' + esc(x.name) + '" title="' + tip(x.n) +
           '"><span class="nm">' + esc(x.name) + kindBar(x.n, x.uses.length) + '</span><span class="n">' + x.uses.length +
           ' <span class="pc">(' + pct(x.hits, x.uses.length) + ")</span></span></button>" +
           // a move with several hitbox windows: one line per window (times reached, hit %)
