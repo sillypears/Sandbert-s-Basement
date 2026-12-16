@@ -1019,7 +1019,7 @@ function computeCamera() {
     hard = { minX: -st.side - m, maxX: st.side + m, minY: st.bottom - m, maxY: st.top + m };
     camFull = { minX: hard.minX, maxX: hard.maxX, minY: hard.minY, maxY: hard.maxY };
   }
-  const minW = Math.max(900, w * 0.95), minH = minW * 0.5;
+  const minW = Math.max(900, w * 0.95);
   const n = R.frame_count, raw = [];
   for (let f = 0; f < n; f++) {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -1030,23 +1030,55 @@ function computeCamera() {
       x0 = Math.min(x0, x - 230); x1 = Math.max(x1, x + 230); y0 = Math.min(y0, y - 120); y1 = Math.max(y1, y + 330);
     }
     if (x0 === Infinity) { x0 = sMin; x1 = sMax; y0 = -100; y1 = top + 300; }
-    let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hw = Math.max(minW, x1 - x0) / 2, hh = Math.max(minH, y1 - y0) / 2;
-    // keep the stage surface in view when characters are near it
-    cx = Math.max(hard.minX + hw, Math.min(hard.maxX - hw, cx));
-    cy = Math.max(hard.minY + hh, Math.min(hard.maxY - hh, cy));
-    raw.push([cx, cy, hw, hh]);
+    // what has to be in view: the characters with body padding, up to the stage's limits
+    raw.push([Math.max(x0, hard.minX), Math.min(x1, hard.maxX), Math.max(y0, hard.minY), Math.min(y1, hard.maxY)]);
   }
-  const a = 0.08, sm = raw.map((r) => r.slice());
-  for (let f = 1; f < n; f++) for (let k = 0; k < 4; k++) sm[f][k] = sm[f - 1][k] + a * (raw[f][k] - sm[f - 1][k]);
-  for (let f = n - 2; f >= 0; f--) for (let k = 0; k < 4; k++) sm[f][k] = sm[f + 1][k] + a * (sm[f][k] - sm[f + 1][k]);
-  // never cut a character off: widen the smoothed box if needed
-  camTrack = sm.map(([cx, cy, hw, hh], f) => {
-    const r = raw[f];
-    const x0 = Math.min(cx - hw, r[0] - r[2]), x1 = Math.max(cx + hw, r[0] + r[2]);
-    const y0 = Math.min(cy - hh, r[1] - r[3]), y1 = Math.max(cy + hh, r[1] + r[3]);
-    return { minX: x0, maxX: x1, minY: y0, maxY: y1 };
-  });
+  camRaw = { raw, hard, minW }; camTrack = null; camAspect = 0;
   cam = camFull;
+}
+// The follow camera's path, for a view of this width / height. Built for the whole replay at
+// once, so scrubbing gives the same view as playback, and it can see ahead:
+//  - each edge of the needed box (left, right, bottom, top) is first pushed out to its
+//    furthest value within CAM_EASE frames either side, then blurred over at most that many
+//    frames. The camera starts moving before a character gets there and eases in and out, and
+//    the result still contains the needed box on every frame (every value the blur averages
+//    is at least as far out).
+//  - the view keeps the canvas's shape: its size is a smooth maximum of the width and height
+//    needed (never smaller than either), so the zoom doesn't jolt when the tighter direction
+//    changes.
+//  - it stays inside the stage's limits where it fits (the needed box stops at them too).
+const CAM_EASE = 45;     // frames (0.75 s)
+let camRaw = null, camAspect = 0;
+function buildFollow(aspect) {
+  const { raw, hard, minW } = camRaw, n = raw.length, W = CAM_EASE, r = W >> 1;
+  const edge = (k, sign) => {   // sign -1: a lower edge (keep the minimum), +1: an upper edge
+    const v = raw.map((b) => sign * (k >= 2 ? b[k] * aspect : b[k])), m = new Float64Array(n);
+    // furthest out within W frames (sliding-window maximum)
+    const dq = []; let h = 0;
+    for (let i = 0, j = 0; i < n; i++) {
+      for (; j < n && j <= i + W; j++) { while (dq.length > h && v[dq[dq.length - 1]] <= v[j]) dq.pop(); dq.push(j); }
+      while (dq[h] < i - W) h++;
+      m[i] = v[dq[h]];
+    }
+    // two box blurs of radius r (a triangle over 2r <= W frames), clamped at the ends
+    const blur = (a) => { const p = new Float64Array(n + 1); for (let i = 0; i < n; i++) p[i + 1] = p[i] + a[i];
+      const o = new Float64Array(n); for (let i = 0; i < n; i++) { const lo = Math.max(0, i - r), hi = Math.min(n - 1, i + r);
+        o[i] = (p[hi + 1] - p[lo] + a[0] * Math.max(0, r - i) + a[n - 1] * Math.max(0, i + r - (n - 1))) / (2 * r + 1); } return o; };
+    return blur(blur(m)).map((x) => sign * x);
+  };
+  const L = edge(0, -1), Rt = edge(1, 1), B = edge(2, -1), T = edge(3, 1);
+  const smax = (a, b, k) => (a + b + Math.sqrt((a - b) * (a - b) + k * k)) / 2;   // >= max(a, b)
+  const track = new Array(n);
+  for (let f = 0; f < n; f++) {
+    const hw = smax(smax((Rt[f] - L[f]) / 2, (T[f] - B[f]) / 2, 40), minW / 2, 40), hh = hw / aspect;
+    let cx = (L[f] + Rt[f]) / 2, cy = (B[f] + T[f]) / 2 / aspect;
+    // inside the stage's limits when the view fits, else centred on them (the same point where
+    // it just fits, so no jump). The needed box is inside the limits, so this never cuts it off.
+    const fit = (c, h, lo, hi) => (2 * h <= hi - lo ? Math.max(lo + h, Math.min(hi - h, c)) : (lo + hi) / 2);
+    cx = fit(cx, hw, hard.minX, hard.maxX); cy = fit(cy, hh, hard.minY, hard.maxY);
+    track[f] = { minX: cx - hw, maxX: cx + hw, minY: cy - hh, maxY: cy + hh };
+  }
+  camTrack = track; camAspect = aspect;
 }
 
 // ---------------------------------------------------------------- frame
@@ -1786,8 +1818,11 @@ function resize() {
 // pinch zoom (touch): zoom multiplies the camera's scale, pan moves its centre (world units)
 let zoom = 1, panX = 0, panY = 0;
 function xf() {
-  cam = $("follow").checked && camTrack && camTrack[frame] ? camTrack[frame] : camFull;
   const W = view.width, H = view.height, pad = 16 * (window.devicePixelRatio || 1);
+  // the follow path is built for the view's shape: again when that changes by over 1%
+  const aspect = (W - 2 * pad) / Math.max(1, H - 2 * pad);
+  if ($("follow").checked && camRaw && aspect > 0 && Math.abs(aspect / (camAspect || 1) - 1) > 0.01) buildFollow(aspect);
+  cam = $("follow").checked && camTrack && camTrack[frame] ? camTrack[frame] : camFull;
   const base = Math.min((W - 2 * pad) / (cam.maxX - cam.minX), (H - 2 * pad) / (cam.maxY - cam.minY)), s = base * zoom;
   const cx = (cam.minX + cam.maxX) / 2 + panX, cy = (cam.minY + cam.maxY) / 2 + panY;
   const ox = W / 2 - s * cx, oy = H / 2 + s * cy;
