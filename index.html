@@ -275,17 +275,20 @@
   @media (min-width: 1600px) { .pcard { max-width: 860px; } }
   .pmid { flex: 1 1 0; min-width: 168px; }              /* never narrower than the sticks */
   /* the card's tech line (with the "techs" toggle): a bar for TechLockoutTimer with a mark at
-     20 (a tech needs more), then the text */
-  .pcard .tech { display: none; }
-  #hud.showtech .pcard .tech { display: flex; align-items: center; gap: 6px; }
-  .tmeter { position: relative; flex: none; width: 60px; height: 6px; border-radius: 3px; background: #11151a;
+     20 (a tech needs more), then the text (two lines at most). It sits above the buttons, where
+     the card has room, and keeps its space when off, so toggling it never resizes the card */
+  .pside { flex: none; display: flex; flex-direction: column; gap: 4px; }
+  .pcard .tech { visibility: hidden; display: flex; flex-direction: column; gap: 3px; height: 36px;
+    width: 0; min-width: 100%; color: var(--muted); font-size: 11px; line-height: 13px; }
+  #hud.showtech .pcard .tech { visibility: visible; }
+  .tmeter { position: relative; flex: none; width: 100%; height: 6px; border-radius: 3px; background: #11151a;
     box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
   .tmeter::after { content: ""; position: absolute; left: 51.3%; top: 0; bottom: 0; width: 1px; background: var(--muted); }
   .tmeter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--muted); }
   .tech.open .tmeter i { background: #7fd6ff; }
   .tech.open .tt, .tech.teched .tt { color: #7fd6ff; }
   .tech.kd .tt { color: #ff8f7a; }
-  .tech .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tech .tt { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .pinfo { max-width: 160px; }                          /* a long name is cut off with "…" */
   .pname span, .pchar { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* narrower windows: no room kept on the right (it only balances the Move List button), so
@@ -405,6 +408,9 @@
   .tick { position: absolute; top: 2px; width: 3px; height: 8px; margin-left: -1.5px; border-radius: 1px;
     pointer-events: auto; cursor: pointer; }
   .tick.tech { top: 19px; height: 6px; width: 2px; margin-left: -1px; }
+  /* the Move List's open move: one per use, the use the current frame is in stands out */
+  .tick.move { top: 18px; height: 8px; }
+  .tick.move.cur { top: 17px; height: 11px; width: 5px; margin-left: -2.5px; box-shadow: 0 0 0 1px var(--text); z-index: 1; }
   .tick:hover::after { content: attr(data-label); position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
     white-space: nowrap; padding: 2px 6px; font-size: 11px; color: var(--text); background: var(--panel);
     border: 1px solid var(--line); border-radius: 4px; z-index: 5; }
@@ -419,7 +425,7 @@
     .pname span, .pchar { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .pmid { display: contents; }
     .pcard canvas { grid-row: 1; grid-column: 2; width: clamp(88px, 26vw, 150px); height: auto; }
-    .btns { grid-row: 1; grid-column: 3; }
+    .pside { grid-row: 1; grid-column: 3; }
     .btns span { min-width: 28px; padding: 2px 2px; font-size: 9.5px; }
     .anim { grid-column: 1 / -1; max-width: 100%; }
     .anim:not(.lastdi):not(.res) { margin-top: 4px; }
@@ -623,6 +629,9 @@
     <li><b>anim names</b>: the animation and state under each character.</li>
     <li><b>Move List</b> (button left of the player cards, or <kbd>M</kbd>): every attack each player started, with how
       many times and how often it hit. Click a move to list each use (filter by result), then click a use to jump to it.
+      While a move is open, the timeline shows a tick under the bar for each listed use (in place of the tech ticks), coloured by result
+      (the use you&rsquo;re in stands out; click a tick to jump there). A tech or knockdown row does the same.
+      &ldquo;All moves&rdquo; or closing the list brings the tech ticks back.
       A use is a <b>hit</b> if it touched another player, or if a projectile or throw from it did damage. A hit is split by
       what it touched: <b>hurtbox</b> (the player took the hit or was grabbed), <b>shield</b> (they were shielding) or
       <b>parried</b>. When one use did several, hurtbox counts first. Otherwise it&rsquo;s a <b>whiff</b>. A shielded projectile still
@@ -953,7 +962,8 @@ const INTRO_FRAMES = 120;
 // hover for the label, click to jump there
 function buildTicks() {
   const box = $("ticks"); box.innerHTML = "";
-  const n = R.frame_count, ev = [];
+  // a move open in the Move List: its uses go under the bar in place of the tech ticks
+  const n = R.frame_count, mv = moveTickEvents(), ev = [];
   if (n > INTRO_FRAMES) ev.push({ f: INTRO_FRAMES, label: "Game start", col: "#e6e9ee" });
   R.characters.forEach((c, ci) => {
     if (c.ownerChar || !c.stocks) return;
@@ -978,16 +988,36 @@ function buildTicks() {
     if (v) ev.push({ f: k.frame, label: "Spark on " + nameOf(v) + " (frame " + k.frame + ", survivable)", col: "#ffd34f" });
   }
   // techs and knockdowns (the "techs" toggle): short ticks under the bar, in the player's colour
-  if ($("showTech").checked) for (const c of R.characters) for (const t of c.techs || [])
+  if (mv) ev.push(...mv);
+  else if ($("showTech").checked) for (const c of R.characters) for (const t of c.techs || [])
     ev.push({ f: t.start, label: nameOf(c) + ": " + TECH_LABEL[t.state] + " (frame " + t.start + ")", col: slotColor(c.slot), cls: "tech" });
   for (const e of ev) {
     const t = document.createElement("div");
     t.className = "tick" + (e.cls ? " " + e.cls : ""); t.style.background = e.col;
     t.style.left = "calc(7px + (100% - 14px) * " + (n > 1 ? e.f / (n - 1) : 0) + ")";
     t.dataset.label = e.label; t.title = e.label;
+    if (e.e != null) { t.dataset.f = e.f; t.dataset.e = e.e; }
     t.onclick = () => { togglePlay(false); setFrame(e.f); };
     box.appendChild(t);
   }
+}
+// the move (or tech kind) open in the Move List: a tick under the bar at the start of each
+// use, in place of the tech ticks, coloured by result as in the list and following its
+// filter. Null when the list is closed or on All moves, which brings the tech ticks back.
+const MOVE_TICK_COL = { hurtbox: "#5fd38d", shield: "#7cc0ff", parry: "#c79bff", whiff: "#8c95a3" };   // #moves .hurtbox etc. above (whiff: --muted)
+function moveTickEvents() {
+  if (!movesOpen || !R || (!movesAtk && !movesTech)) return null;
+  const c = movesChars()[movesCi]; if (!c) return null;
+  const at = (f) => "frame " + f + (R.clock_cs && R.clock_cs[f] != null ? " · " + fmtClock(R.clock_cs[f]) : "");
+  if (movesTech) {
+    const ts = (c.techs || []).filter((t) => t.state === movesTech);
+    return ts.map((t, k) => ({ f: t.start, e: t.end, col: slotColor(c.slot), cls: "move",
+      label: TECH_LABEL[movesTech] + " " + (k + 1) + "/" + ts.length + " · " + at(t.start) + (t.why ? " · " + t.why.short : "") }));
+  }
+  const g = c.moves.groups.find((x) => x.name === movesAtk); if (!g) return null;
+  return g.uses.map((u, k) => movesFilter !== "all" && u.kind !== movesFilter ? null : { f: u.start, e: u.end,
+    col: MOVE_TICK_COL[u.kind], cls: "move",
+    label: g.name + " " + (k + 1) + "/" + g.uses.length + " · " + at(u.start) + " · " + (u.hit ? "hit · " : "") + KIND_LABEL[u.kind] }).filter(Boolean);
 }
 
 // ---------------------------------------------------------------- camera
@@ -1652,6 +1682,7 @@ function toggleMoves(open) {
   $("moves").setAttribute("aria-hidden", String(!movesOpen));
   const b = $("movesbtn"); if (b) b.setAttribute("aria-pressed", String(movesOpen));
   if (movesOpen) renderMoves();
+  else if (R) buildTicks();             // the tech ticks back
 }
 function renderMoves() {
   const cs = movesChars();
@@ -1726,6 +1757,7 @@ function renderMoves() {
         '<span class="n ' + u.kind + '">' + (u.hit ? "hit · " : "") + KIND_LABEL[u.kind] + "</span></button>").join("");
   }
   $("movelist").innerHTML = html;
+  buildTicks();                         // the open move's uses on the timeline (or the tech ticks)
   markMovesFrame();
 }
 // the Move List's last section: how often the player teched (and which way) or was knocked
@@ -1740,7 +1772,7 @@ function techRows(c) {
 }
 // highlight the use the current frame is in
 function markMovesFrame() {
-  for (const r of $("movelist").querySelectorAll(".row.use"))
+  for (const r of document.querySelectorAll("#movelist .row.use, #ticks .tick.move"))
     r.classList.toggle("cur", frame >= +r.dataset.f && frame <= +r.dataset.e);
 }
 $("movesclose").addEventListener("click", () => toggleMoves(false));
@@ -2908,12 +2940,13 @@ function buildHud() {
       '<div class="pdmg">0%</div><div class="stocks"></div>' +
       // the game HUD's cooldown icon (cooldownHudAt), for the characters that have one
       '<div class="cdhud" hidden></div></div>' +
-      '<div class="pmid"><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div><div class="anim res"></div>' +
-      '<div class="anim tech"><span class="tmeter"><i></i></span><span class="tt"></span></div></div>' +
+      '<div class="pmid"><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div><div class="anim res"></div></div>' +
+      // right column: the tech line (the "techs" toggle) above the buttons, its space kept when off
+      '<div class="pside"><div class="tech"><span class="tmeter"><i></i></span><span class="tt"></span></div>' +
       '<div class="btns">' + BUTTONS.map(([l, , parts, ov]) => parts
         ? '<span class="split" title="' + esc(l) + '">' + parts.map(([pl, , pt]) => '<i title="' + esc(pt) + '">' + pl + "</i>").join("") +
           (ov ? '<b class="ov">' + ov + "</b>" : "") + "</span>"
-        : "<span" + (BTN_TITLES[l] ? ' title="' + esc(BTN_TITLES[l]) + '"' : "") + ">" + l + "</span>").join("") + "</div>";
+        : "<span" + (BTN_TITLES[l] ? ' title="' + esc(BTN_TITLES[l]) + '"' : "") + ">" + l + "</span>").join("") + "</div></div>";
     $("hud").appendChild(card);
     card.querySelector(".swatch").onclick = (e) => { e.stopPropagation(); openColorPicker(c, e.currentTarget); };
     hudEls.push({ c, col, dmg: card.querySelector(".pdmg"), stocks: card.querySelector(".stocks"),
@@ -2998,7 +3031,7 @@ function updateHud() {
     // tech timer (the "techs" toggle): the bar is TechLockoutTimer out of 39, blue while a
     // tech is possible (above 20), grey in the lockout
     const tl = techLine(c, f);
-    h.tech.className = "anim tech " + tl.phase; h.tech.title = tl.text;
+    h.tech.className = "tech " + tl.phase; h.tech.title = tl.text;
     h.techText.textContent = tl.text;
     h.techFill.style.width = (100 * Math.min(tl.v, 39) / 39).toFixed(1) + "%";
     for (const e of h.cd || []) hudUpdate(c, e, f);
