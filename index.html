@@ -274,6 +274,23 @@
   /* full-screen 1080p (about 1920 wide) and up: two cards fill the row */
   @media (min-width: 1600px) { .pcard { max-width: 860px; } }
   .pmid { flex: 1 1 0; min-width: 168px; }              /* never narrower than the sticks */
+  /* the sticks, then the ghost toggle; its spinner keeps its space when hidden, so turning
+     the ghost on or off moves nothing. In a tight card the sticks give up some width first */
+  .stickrow { display: flex; align-items: center; gap: 10px; }
+  .pcard .stickrow canvas { flex: 0 1 168px; min-width: 120px; height: auto; aspect-ratio: 2 / 1; }
+  .ghost { flex: none; display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+  .ghost label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .ghost label input { margin: 0; }
+  /* the frame stepper: − value +, in the card's button style */
+  .gstep { display: inline-flex; align-items: stretch; height: 20px; border: 1px solid var(--line); border-radius: 4px;
+    background: var(--btn); overflow: hidden; }
+  .gstep.off { visibility: hidden; }
+  .gstep button { width: 16px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px;
+    line-height: 1; cursor: pointer; }
+  .gstep button:hover { color: var(--text); background: #303743; }
+  .gstep input { width: 28px; padding: 0; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line);
+    background: #11151a; color: var(--text); font: inherit; font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
+  .gstep input:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
   /* the card's tech line (with the "techs" toggle): a bar for TechLockoutTimer with a mark at
      20 (a tech needs more), then the text (two lines at most). It sits above the buttons, where
      the card has room, and keeps its space when off, so toggling it never resizes the card */
@@ -408,6 +425,9 @@
   .tick { position: absolute; top: 2px; width: 3px; height: 8px; margin-left: -1.5px; border-radius: 1px;
     pointer-events: auto; cursor: pointer; }
   .tick.tech { top: 19px; height: 6px; width: 2px; margin-left: -1px; }
+  /* a lost stock: a dot on the bar itself (centred on the 4px track), ringed in the panel
+     colour so it reads against the track */
+  .tick.death { top: 10px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--panel); }
   /* the Move List's open move: one per use, the use the current frame is in stands out */
   .tick.move { top: 18px; height: 8px; }
   .tick.move.cur { top: 17px; height: 11px; width: 5px; margin-left: -2.5px; box-shadow: 0 0 0 1px var(--text); z-index: 1; }
@@ -424,7 +444,9 @@
     .pinfo { min-width: 0; grid-row: 1; grid-column: 1; }
     .pname span, .pchar { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .pmid { display: contents; }
-    .pcard canvas { grid-row: 1; grid-column: 2; width: clamp(88px, 26vw, 150px); height: auto; }
+    .stickrow { grid-row: 1; grid-column: 2; flex-direction: column; gap: 4px; }
+    .pcard .stickrow canvas { flex: none; width: clamp(88px, 26vw, 150px); min-width: 0; }
+    .ghost { flex-direction: row; align-items: center; gap: 4px; }
     .pside { grid-row: 1; grid-column: 3; }
     .btns span { min-width: 28px; padding: 2px 2px; font-size: 9.5px; }
     .anim { grid-column: 1 / -1; max-width: 100%; }
@@ -627,11 +649,15 @@
     <li><b>CC / FH</b>: the game's hit indicators: the crouch-cancel ring, the SDI arrow and the colour flashes on
       characters (the floorhug flash is one).</li>
     <li><b>anim names</b>: the animation and state under each character.</li>
+    <li><b>ghost</b> (on each player card, right of the sticks): also draws that player as they were a set number of
+      frames behind (&minus;) or ahead (+), faintly (15% fill) and behind everything else, like onion skinning in an animation
+      program. The card&rsquo;s sticks show that frame&rsquo;s stick positions faintly too. Change the frames with &minus; / +,
+      the mouse wheel (Shift: 5 at a time), or by typing. Nothing is drawn before the start or past the end of the replay.</li>
     <li><b>Move List</b> (button left of the player cards, or <kbd>M</kbd>): every attack each player started, with how
       many times and how often it hit. Click a move to list each use (filter by result), then click a use to jump to it.
-      While a move is open, the timeline shows a tick under the bar for each listed use (in place of the tech ticks), coloured by result
+      While a move is open, the timeline shows a tick under the bar for each listed use (next to the tech ticks, if those are on), coloured by result
       (the use you&rsquo;re in stands out; click a tick to jump there). A tech or knockdown row does the same.
-      &ldquo;All moves&rdquo; or closing the list brings the tech ticks back.
+      &ldquo;All moves&rdquo; or closing the list removes them.
       A use is a <b>hit</b> if it touched another player, or if a projectile or throw from it did damage. A hit is split by
       what it touched: <b>hurtbox</b> (the player took the hit or was grabbed), <b>shield</b> (they were shielding) or
       <b>parried</b>. When one use did several, hurtbox counts first. Otherwise it&rsquo;s a <b>whiff</b>. A shielded projectile still
@@ -958,11 +984,11 @@ function fmtClock(cs) {
   wrap.addEventListener("pointerup", (e) => { if (e.pointerType !== "mouse") tip.hidden = true; });
 })();
 const INTRO_FRAMES = 120;
-// ticks on the scrub bar: game start, and every stock lost (in that player's colour);
+// ticks on the scrub bar: game start, and every stock lost (a dot in that player's colour);
 // hover for the label, click to jump there
 function buildTicks() {
   const box = $("ticks"); box.innerHTML = "";
-  // a move open in the Move List: its uses go under the bar in place of the tech ticks
+  // a move open in the Move List: its uses go under the bar too, alongside any tech ticks
   const n = R.frame_count, mv = moveTickEvents(), ev = [];
   if (n > INTRO_FRAMES) ev.push({ f: INTRO_FRAMES, label: "Game start", col: "#e6e9ee" });
   R.characters.forEach((c, ci) => {
@@ -973,7 +999,7 @@ function buildTicks() {
       const a = c.stocks[f - 1], b = c.stocks[f];
       if (a == null || b == null || b >= a) continue;
       lost += a - b;
-      ev.push({ f, label: nameOf(c) + " lost stock " + lost + " (frame " + f + ")", col });
+      ev.push({ f, label: nameOf(c) + " lost stock " + lost + " (frame " + f + ")", col, cls: "death" });
     }
   });
   // sparks (gold): strong hits that could still be survived. Critical hits aren't
@@ -988,9 +1014,9 @@ function buildTicks() {
     if (v) ev.push({ f: k.frame, label: "Spark on " + nameOf(v) + " (frame " + k.frame + ", survivable)", col: "#ffd34f" });
   }
   // techs and knockdowns (the "techs" toggle): short ticks under the bar, in the player's colour
-  if (mv) ev.push(...mv);
-  else if ($("showTech").checked) for (const c of R.characters) for (const t of c.techs || [])
+  if ($("showTech").checked) for (const c of R.characters) for (const t of c.techs || [])
     ev.push({ f: t.start, label: nameOf(c) + ": " + TECH_LABEL[t.state] + " (frame " + t.start + ")", col: slotColor(c.slot), cls: "tech" });
+  if (mv) ev.push(...mv);               // after the tech ticks, so drawn over them
   for (const e of ev) {
     const t = document.createElement("div");
     t.className = "tick" + (e.cls ? " " + e.cls : ""); t.style.background = e.col;
@@ -1002,8 +1028,8 @@ function buildTicks() {
   }
 }
 // the move (or tech kind) open in the Move List: a tick under the bar at the start of each
-// use, in place of the tech ticks, coloured by result as in the list and following its
-// filter. Null when the list is closed or on All moves, which brings the tech ticks back.
+// use (with the tech ticks, if those are on), coloured by result as in the list and
+// following its filter. Null when the list is closed or on All moves.
 const MOVE_TICK_COL = { hurtbox: "#5fd38d", shield: "#7cc0ff", parry: "#c79bff", whiff: "#8c95a3" };   // #moves .hurtbox etc. above (whiff: --muted)
 function moveTickEvents() {
   if (!movesOpen || !R || (!movesAtk && !movesTech)) return null;
@@ -1682,7 +1708,7 @@ function toggleMoves(open) {
   $("moves").setAttribute("aria-hidden", String(!movesOpen));
   const b = $("movesbtn"); if (b) b.setAttribute("aria-pressed", String(movesOpen));
   if (movesOpen) renderMoves();
-  else if (R) buildTicks();             // the tech ticks back
+  else if (R) buildTicks();             // the move's ticks off
 }
 function renderMoves() {
   const cs = movesChars();
@@ -1757,7 +1783,7 @@ function renderMoves() {
         '<span class="n ' + u.kind + '">' + (u.hit ? "hit · " : "") + KIND_LABEL[u.kind] + "</span></button>").join("");
   }
   $("movelist").innerHTML = html;
-  buildTicks();                         // the open move's uses on the timeline (or the tech ticks)
+  buildTicks();                         // the open move's uses on the timeline
   markMovesFrame();
 }
 // the Move List's last section: how often the player teched (and which way) or was knocked
@@ -1924,6 +1950,15 @@ function draw() {
       lx: c.ecb_left_x[frame] ?? -60, ly: c.ecb_left_y[frame] ?? 70, w: c.ecb_width[frame] ?? 120 });
   });
   vis.sort((a, b) => a.rank - b.rank || a.k - b.k);
+  // ghosts (each card's ghost toggle): the player's body at the ghost frame, behind every
+  // body, drawn like a body (same path and outline) with the fill at GHOST_ALPHA
+  for (const c of R.characters) {
+    const g = ghostFrame(c), gp = g == null ? null : animFrame(c, g);
+    if (!gp || c.x[g] == null) continue;
+    silPath(gp.A, gp.fi, c.x[g], c.y[g], drawFacing(c, g), T);
+    ctx.globalAlpha = GHOST_ALPHA; ctx.fillStyle = slotColor(c.slot); ctx.fill("evenodd"); ctx.globalAlpha = 1;
+    ctx.lineWidth = 1 * d; ctx.strokeStyle = "#0f1216"; ctx.stroke();
+  }
   for (const v of vis) {                    // bodies
     const { c, x, y, col, minion, pose, face, bot, top, lx, ly, w } = v;
     let drewSil = false;
@@ -2940,7 +2975,13 @@ function buildHud() {
       '<div class="pdmg">0%</div><div class="stocks"></div>' +
       // the game HUD's cooldown icon (cooldownHudAt), for the characters that have one
       '<div class="cdhud" hidden></div></div>' +
-      '<div class="pmid"><canvas width="336" height="168"></canvas><div class="anim"></div><div class="anim lastdi"></div><div class="anim res"></div></div>' +
+      // the sticks, and to their right the ghost toggle with its frame spinner (shown when on)
+      '<div class="pmid"><div class="stickrow"><canvas width="336" height="168"></canvas>' +
+      '<div class="ghost"><label title="Ghost: this player\'s body at another frame, faint (15% fill), with their sticks at that frame on this card">' +
+      '<input type="checkbox">Ghost</label><span class="gstep off" title="Frames behind (−) or ahead (+) of the current frame; ' +
+      'the mouse wheel changes it too (Shift: 5 at a time)"><button type="button" data-d="-1" aria-label="One frame earlier">−</button>' +
+      '<input type="text" inputmode="numeric" aria-label="Ghost frame offset"><button type="button" data-d="1" aria-label="One frame later">+</button>' +
+      '</span></div></div><div class="anim"></div><div class="anim lastdi"></div><div class="anim res"></div></div>' +
       // right column: the tech line (the "techs" toggle) above the buttons, its space kept when off
       '<div class="pside"><div class="tech"><span class="tmeter"><i></i></span><span class="tt"></span></div>' +
       '<div class="btns">' + BUTTONS.map(([l, , parts, ov]) => parts
@@ -2949,12 +2990,46 @@ function buildHud() {
         : "<span" + (BTN_TITLES[l] ? ' title="' + esc(BTN_TITLES[l]) + '"' : "") + ">" + l + "</span>").join("") + "</div></div>";
     $("hud").appendChild(card);
     card.querySelector(".swatch").onclick = (e) => { e.stopPropagation(); openColorPicker(c, e.currentTarget); };
+    ghostSetup(card, c);
     hudEls.push({ c, col, dmg: card.querySelector(".pdmg"), stocks: card.querySelector(".stocks"),
       cv: card.querySelector("canvas"), anim: card.querySelector(".anim"), lastdi: card.querySelector(".lastdi"), res: card.querySelector(".res"),
       tech: card.querySelector(".tech"), techFill: card.querySelector(".tmeter i"), techText: card.querySelector(".tech .tt"),
       cd: cdSetup(card, c),
       lights: lightList(card) });
   });
+}
+// the card's ghost controls: c.ghost = { on, off }, off = frames from the current one
+// (−60..60). Kept on the character, so a rebuilt card keeps them; a new replay starts off.
+// The stepper: − / + buttons, the value (typed, or the mouse wheel: up = later, Shift = 5).
+// Drawn by draw() (the body, behind the others) and updateHud() (the card's sticks).
+const GHOST_MAX = 60, GHOST_ALPHA = 0.15;
+// the frame a character's ghost shows, or null (off, 0, or before the start / past the end)
+function ghostFrame(c) {
+  if (!c.ghost || !c.ghost.on || !c.ghost.off || !R) return null;
+  const g = frame + c.ghost.off;
+  return g >= 0 && g < R.frame_count ? g : null;
+}
+function ghostSetup(card, c) {
+  const on = card.querySelector(".ghost input[type=checkbox]"), step = card.querySelector(".gstep"), n = step.querySelector("input");
+  c.ghost = c.ghost || { on: false, off: -20 };
+  const show = () => { n.value = c.ghost.off > 0 ? "+" + c.ghost.off : c.ghost.off < 0 ? "−" + -c.ghost.off : "0"; };
+  const redraw = () => { draw(); updateHud(); };
+  const set = (v) => { v = Math.max(-GHOST_MAX, Math.min(GHOST_MAX, Math.round(v))); if (v !== c.ghost.off) { c.ghost.off = v; redraw(); } show(); };
+  on.checked = c.ghost.on; step.classList.toggle("off", !c.ghost.on); show();
+  on.onchange = () => { c.ghost.on = on.checked; step.classList.toggle("off", !on.checked); on.blur(); redraw(); };
+  for (const b of step.querySelectorAll("button")) b.onclick = () => { set(c.ghost.off + Number(b.dataset.d)); b.blur(); };
+  step.addEventListener("wheel", (e) => {
+    const d = e.deltaY || e.deltaX; if (!d) return;
+    e.preventDefault(); set(c.ghost.off + (d < 0 ? 1 : -1) * (e.shiftKey ? 5 : 1));
+  }, { passive: false });
+  // typing: "-5", "−5", "+5" or "5"; applied as it's typed, tidied when the box is left
+  n.oninput = () => { const v = Number(n.value.trim().replace("−", "-")); if (n.value.trim() && Number.isFinite(v)) { c.ghost.off = Math.max(-GHOST_MAX, Math.min(GHOST_MAX, Math.round(v))); redraw(); } };
+  n.onchange = n.onblur = show;
+  n.onfocus = () => n.select();
+  n.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === "Escape") n.blur();
+    else if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); set(c.ghost.off + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 5 : 1)); n.select(); }
+  };
 }
 // every element that lights up on the card, with the input bits it shows
 function lightList(card) {
@@ -3043,19 +3118,28 @@ function updateHud() {
       el.classList.toggle("on", !!(held & bit));
       el.classList.toggle("press", !!(pressed & bit));
     }
-    drawSticks(h.cv, c.sx[f], c.sy[f], c.cx[f], c.cy[f], h.col);
+    const gf = ghostFrame(c);              // the ghost frame's sticks, faint, under the current ones
+    drawSticks(h.cv, c.sx[f], c.sy[f], c.cx[f], c.cy[f], h.col, gf == null ? null : [c.sx[gf], c.sy[gf], c.cx[gf], c.cy[gf]]);
   }
 }
-function drawSticks(cv, sx, sy, cx, cy, col) {
+// ghost: [sx, sy, cx, cy] at the card's ghost frame, drawn at GHOST_ALPHA under the current sticks
+function drawSticks(cv, sx, sy, cx, cy, col, ghost) {
   const g = cv.getContext("2d"), W = cv.width, H = cv.height;
   g.clearRect(0, 0, W, H);
   const r = H * 0.4;
-  [[W * 0.27, sx, sy, "L"], [W * 0.73, cx, cy, "C"]].forEach(([ox, x, y, lab]) => {
+  [[W * 0.27, sx, sy, "L", 0], [W * 0.73, cx, cy, "C", 2]].forEach(([ox, x, y, lab, gi]) => {
     const oy = H / 2;
     g.beginPath(); g.arc(ox, oy, r, 0, Math.PI * 2); g.fillStyle = "#11151a"; g.fill();
     g.lineWidth = 2; g.strokeStyle = "#2a313b"; g.stroke();
     g.beginPath(); g.moveTo(ox - r, oy); g.lineTo(ox + r, oy); g.moveTo(ox, oy - r); g.lineTo(ox, oy + r);
     g.strokeStyle = "#1f252d"; g.stroke();
+    if (ghost) {
+      const qx = ox + (ghost[gi] || 0) * r, qy = oy - (ghost[gi + 1] || 0) * r;
+      g.globalAlpha = GHOST_ALPHA;
+      g.beginPath(); g.moveTo(ox, oy); g.lineTo(qx, qy); g.strokeStyle = col; g.lineWidth = 3; g.stroke();
+      g.beginPath(); g.arc(qx, qy, r * 0.16, 0, Math.PI * 2); g.fillStyle = col; g.fill();
+      g.globalAlpha = 1;
+    }
     const px = ox + (x || 0) * r, py = oy - (y || 0) * r;
     g.beginPath(); g.moveTo(ox, oy); g.lineTo(px, py); g.strokeStyle = col; g.lineWidth = 3; g.stroke();
     g.beginPath(); g.arc(px, py, r * 0.16, 0, Math.PI * 2); g.fillStyle = col; g.fill();
