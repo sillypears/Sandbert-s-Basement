@@ -204,7 +204,7 @@
      black behind (Border, BrushColor 0), the two rings (BP_CountdownTimerBase #333333 full,
      BP_CountdownTimer white to the fill; m_CircularProgressBar, LineWidth 0.108), shown only on
      cooldown (RivalsGimmickHud_SetBorderAlpha 1 / 0), then the icon. The icon ends
-     BP_DeactivateAnim at 0.031 linear grey (about sRGB 0.19), scale 1, and BP_ActivateAnim
+     BP_DeactivateAnim at 0.031 linear grey (about sRGB 0.19), scale 1 (--off; Burnette 0.9), and BP_ActivateAnim
      white at the widget's scale (--ready). Sizes and the ring's start and direction are
      approximate: the material graph isn't in the export. */
   .cdicon { position: relative; flex: none; width: 30px; height: 30px; }
@@ -217,7 +217,7 @@
   .cdicon img.icon { inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); transform: scale(var(--ready, 1.5)); }
   .cdicon img.icon.black { filter: brightness(0); }
   .hudind.on .cdicon i { display: block; }
-  .hudind.on .cdicon img.icon { transform: none; filter: brightness(0.19); }
+  .hudind.on .cdicon img.icon { transform: scale(var(--off, 1)); filter: brightness(0.19); }
   .hudind.on .cdicon img.icon.black { filter: brightness(0); }
   .hudind.on .cdtxt { color: var(--text); }
   /* Loxodont's magma level: the outline black, pips at 0.031 linear grey (about sRGB 0.19)
@@ -251,7 +251,7 @@
   .cdicon.equip img.off { filter: brightness(0.1); opacity: 0.16; }
   /* Galvan's drill (DrillGimmick): white at 1.1 when on, 0.031 grey at 1.0 when off */
   .cdicon.toggle { width: 24px; height: 24px; }
-  .cdicon.toggle img.icon { filter: brightness(0.19); }
+  .cdicon.toggle img.icon { filter: brightness(0.19); transform: none; }
   .hudind.on .cdicon.toggle img.icon { filter: none; transform: scale(var(--ready, 1)); }
   /* Burnette's shield-field pips (WBP_Bur_TimeGimmick ShieldContent, 48x48 scaled to 26) */
   .cdicon.shield { width: 26px; height: 26px; }
@@ -1320,18 +1320,21 @@ function techWhy(c, t) {
 // 1 - remaining / total. name = the widget's (WBP_Eta_IcicleGimmick and so on), icons = the
 // textures inside its BP_CountdownTimer, bottom layer first (tools/hud_icons.py lists them;
 // hud/<dir>/<texture>.png), black = layers tinted black (Wrastor's OutlineImage), ready = the
-// icon's scale at the end of BP_ActivateAnim (BP_ToggleOnAnim for Burnette), total = the
-// constant the update passes.
+// icon's scale at the end of BP_ActivateAnim (BP_ToggleOnAnim for Burnette), off = its scale at the
+// end of BP_DeactivateAnim / BP_ToggleOffAnim when not 1, total = the constant the update passes.
+// Scales are 1.8.2.1's (build 31667): it raised them (Etalus and Wrastor 1.6, Forsburn and La Reina
+// 1.5, Burnette 1.3 -> 2.0 / 2.0 / 1.6), and Burnette's off scale went from 1.0 to 0.9. 1.8.2.0 and
+// 1.8.2.1 share a protocol and a replay doesn't say which build made it, so one set is used.
 // Loxodont's is a level, not a countdown (MagmaGimmick_Update): MoltenChargeLevel 0-3 plays
 // BP_<level>ChargeAnim, which ends with BP_Magma1..level white and the others at 0.031 (linear)
 // grey, over BP_MagmaOutline in black (WBP_Lox_Gimmick's animation tracks).
 const COOLDOWN_HUD = {
-  etalus: { name: "Icicle", move: "side special", dir: "Etalus", icons: ["eta_pip_re"], ready: 1.6, total: 100, attack: "Fspecial" },
-  forsburn: { name: "Clone", move: "side special", dir: "Forsburn", icons: ["fors_pip"], ready: 1.5, total: 180, attack: "Fspecial" },
+  etalus: { name: "Icicle", move: "side special", dir: "Etalus", icons: ["eta_pip_re"], ready: 2.0, total: 100, attack: "Fspecial" },
+  forsburn: { name: "Clone", move: "side special", dir: "Forsburn", icons: ["fors_pip"], ready: 2.0, total: 180, attack: "Fspecial" },
   // Burnette's widget has two parts: the rewind cooldown, and the shield-field pips
   // (BurnetteGimmick_Update: ShieldFieldCharges 2, 3, 4 play BP_<n>ChargeAnim, anything else
   // BP_1ChargeAnim; they end with ShieldCharge_0..n-1 white, the rest 0.031 grey)
-  burnette: [{ name: "Time", move: "neutral special", dir: "Burnette", icons: ["bur_rewind_pip"], ready: 1.3, total: 180, attack: "Nspecial" },
+  burnette: [{ name: "Time", move: "neutral special", dir: "Burnette", icons: ["bur_rewind_pip"], ready: 1.6, off: 0.9, total: 180, attack: "Nspecial" },
     { name: "Shield field charges", dir: "Burnette", shield: "shield_charges", max: 4, back: "bur_shield_pip", cap: "bur_shield_pip1" }],
   // DrillGimmick_Update (Galvan): BP_ActivateAnim while Reinforced (Galvan's vfunc +2744
   // reads it), else BP_DeactivateAnim: DrillIcon white at scale 1.1, or 0.031 grey at 1.0
@@ -1368,8 +1371,8 @@ const COOLDOWN_HUD = {
       { col: "boots", icon: "slade_wing_icon", label: "Winged Boots (WingedBootsOwned)", dim: "djump" },
       { col: "feather", icon: "slade_feather_icon", label: "Phoenix Feather (PhoenixFeather status effect)" }] }],
   gouie: { name: "Big meter", dir: "Gouie", level: "big_meter", max: 2, outline: "gou_pip_outline", pips: ["gou_pip_1", "gou_pip_0"], paint: [1, 0] },
-  lareina: { name: "Chair", move: "chair", dir: "LaReina", icons: ["lar_pip"], ready: 1.5, total: 180, chair: true },
-  wrastor: { name: "Slipstream", move: "slipstream", dir: "Wrastor", icons: ["Wra_pip1", "Wra_pip3"], black: ["Wra_pip3"], ready: 1.6, total: 600, slipstream: true },
+  lareina: { name: "Chair", move: "chair", dir: "LaReina", icons: ["lar_pip"], ready: 2.0, total: 180, chair: true },
+  wrastor: { name: "Slipstream", move: "slipstream", dir: "Wrastor", icons: ["Wra_pip1", "Wra_pip3"], black: ["Wra_pip3"], ready: 2.0, total: 600, slipstream: true },
   loxodont: { name: "Magma", dir: "Loxodont", level: "molten", max: 3, outline: "lox_pips0", pips: ["lox_pips1", "lox_pips2", "lox_pips3"] },
   // ArrowGimmick_Update: six FleetArrow pips (BP_Arrow_1..6). Arrow i (from 0) is lit when
   // StaminaRemaining >= i + 1 (0 while her State is Dead); with Empowered set, arrow
@@ -1445,6 +1448,7 @@ function cdSetup(card, c) {
       const fill = document.createElement("i"); ring.appendChild(fill);     // paint order: disc, rings, icon
       def.icons.forEach((t) => add(t, "icon" + ((def.black || []).includes(t) ? " black" : "")));
       ring.style.setProperty("--ready", def.ready || 1);
+      if (def.off) ring.style.setProperty("--off", def.off);
     }
     return e;
   });
