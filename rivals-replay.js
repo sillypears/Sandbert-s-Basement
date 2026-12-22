@@ -944,7 +944,7 @@
 
   // ServerMatchInfo field -> compact key (as timeline.py SERVER_FIELDS)
   const SERVER_FIELDS = [["queue", "QueueName"], ["region", "Region"], ["match_id", "MatchID"],
-    ["server_id", "ServerId"], ["vm_id", "VmId"], ["title_id", "TitleId"], ["build_id", "BuildId"],
+    ["server_id", "ServerId"], ["vm_id", "VmId"], ["title_id", "TitleId"], ["build_id", "BuildId"], ["server_ip", "ServerIp"],   // ServerIp: 1.8.2.2 on
     ["player_count", "PlayerCount"], ["season", "SeasonIndex"], ["online", "bIsOnlineMatch"],
     ["ranked", "bIsRanked"], ["lobby", "bIsLobby"], ["singles", "bIsSingles"], ["doubles", "bIsDoubles"],
     ["ffa", "bIsFFA"], ["matchmade_crews", "bIsMatchmadeCrews"], ["listen_server", "bIsListenServer"],
@@ -1045,6 +1045,7 @@
         c.hit_by = plain(get(v, ["HitData", "LastHitboxData", "LastHitboxPlayerIndex"]));
         c.dup_attack = plain(get(v, ["HitData", "DuplicateAttackCount"]));
         c.state_ints = plain(v.StateInts);   // as timeline.py: [2] = floorhug value in hitstun
+        c.state_flags = plain(v.StateFlags);   // as timeline.py: ERivalsCharacterStateFlag bits (debug only, not shown)
         // teching (as timeline.py, re_notes/hits/TECH.md)
         c.tech_timer = plain(v.TechLockoutTimer); c.can_tech = plain(get(v, ["HitData", "bCanTechGround"]));
         // move list (as timeline.py): own attack, attack counter, entities touched, grab partner
@@ -1078,6 +1079,9 @@
         c.inputs_down = ih.InputsDown;
         c.stick = Array.isArray(ih.JoystickHistory) ? ih.JoystickHistory[ih.LatestJoystickIndex] : null;
         c.inputs_pressed = Array.isArray(ih.InputsPressed) ? ih.InputsPressed[ih.LatestInputIndex] : null;
+        // as timeline.py: the press buffer, all InputsPressed slots newest first (sub_146894AC0)
+        c.input_buffer = Array.isArray(ih.InputsPressed) && Number.isInteger(ih.LatestInputIndex) && ih.InputsPressed.length
+          ? ih.InputsPressed.map((_, k, a) => a[(((ih.LatestInputIndex - k) % a.length) + a.length) % a.length]) : null;
         c.c_stick = ih.RightStickPosition;
         const ecb = plain(v.EcbData) || {};
         c.ecb = { bottom: ecb.EcbBottomYOffset, top: ecb.EcbTopYOffset, left: Array.isArray(ecb.EcbLeftOffset) ? ecb.EcbLeftOffset : null, width: ecb.EcbWidth };
@@ -1239,6 +1243,7 @@
         put("kbx", rnd(kb[0], 3)); put("kby", rnd(kb[1], 3));
         put("hp_angle", num(c.hitpause_joy_angle)); put("hit_by", num(c.hit_by)); put("dup_attack", num(c.dup_attack));
         put("state_ints", Array.isArray(c.state_ints) ? c.state_ints.map((x) => Number.isInteger(x) ? x : null) : null);
+        put("state_flags", Number.isInteger(c.state_flags) ? c.state_flags : null);
         put("tech_timer", Number.isInteger(c.tech_timer) ? c.tech_timer : null);
         put("can_tech", typeof c.can_tech === "boolean" || typeof c.can_tech === "number" ? (c.can_tech ? 1 : 0) : null);
         put("attack", num(c.attack)); put("attacks_performed", num(c.attacks_performed));
@@ -1284,6 +1289,7 @@
           put("hurt_active", act);   // HurtboxActive: temporary hurtboxes are off until a move turns them on
         } else { put("hurt_states", null); put("hurt_active", null); }
         put("inputs", num(c.inputs_down)); put("pressed", num(c.inputs_pressed));
+        put("input_buffer", Array.isArray(c.input_buffer) ? c.input_buffer.map((x) => Number.isInteger(x) ? x : null) : null);
         const st = Array.isArray(c.stick) ? c.stick : [null, null], cs = Array.isArray(c.c_stick) ? c.c_stick : [null, null];
         // as Python: stick_info rounds to 4 places, compact then to 3
         const r43 = (v) => rnd(rnd(v, 4), 3);

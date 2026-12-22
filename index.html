@@ -291,8 +291,27 @@
   .gstep input { width: 28px; padding: 0; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line);
     background: #11151a; color: var(--text); font: inherit; font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
   .gstep input:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
+  /* the press buffer (the "buffer" toggle): the six InputsPressed slots, newest at the top,
+     at the right end of the middle column, next to the buttons. The list is laid over its box, so it never makes the row taller
+     than the sticks; it keeps its space when off, and is left out where the column is too narrow */
+  .pmid { container-type: inline-size; }
+  .ibuf { flex: none; align-self: stretch; position: relative; width: 92px; margin-left: auto; visibility: hidden; }
+  #hud.showbuf .ibuf { visibility: visible; }
+  .ibuf ol { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; display: grid;
+    grid-template-rows: repeat(6, 1fr); font-size: 10px; line-height: 1; color: var(--muted); overflow: hidden; }
+  .ibuf li { display: flex; align-items: center; gap: 4px; min-height: 0; white-space: nowrap; overflow: hidden;
+    border-top: 1px solid #262b33; }
+  .ibuf li:first-child { border-top: 0; }
+  .ibuf li > i { flex: none; width: 9px; font-style: normal; opacity: 0.6; font-variant-numeric: tabular-nums; }
+  .ibuf li b { font-weight: 600; color: var(--text); }
+  .ibuf li b.used { color: var(--accent); text-decoration: line-through; }
+  /* too old for the check that ran this frame (the ledge options read only the newest 3 slots) */
+  .ibuf li b.old { opacity: 0.35; }
+  /* the look-back cut-offs: the 3-slot checks stop above slot 3, the 4-slot ones above slot 4 */
+  .ibuf li:nth-child(4), .ibuf li:nth-child(5) { border-top: 1px dashed #4a5260; }
+  @container (max-width: 330px) { .ibuf { display: none; } }
   /* the card's tech line (with the "techs" toggle): a bar for TechLockoutTimer with a mark at
-     20 (a tech needs more), then the text (two lines at most). It sits above the buttons, where
+     20 (a tech needs more), then the text (two lines at most). It sits under the buttons, where
      the card has room, and keeps its space when off, so toggling it never resizes the card */
   .pside { flex: none; display: flex; flex-direction: column; gap: 4px; }
   .pcard .tech { visibility: hidden; display: flex; flex-direction: column; gap: 3px; height: 36px;
@@ -447,6 +466,7 @@
     .stickrow { grid-row: 1; grid-column: 2; flex-direction: column; gap: 4px; }
     .pcard .stickrow canvas { flex: none; width: clamp(88px, 26vw, 150px); min-width: 0; }
     .ghost { flex-direction: row; align-items: center; gap: 4px; }
+    .ibuf { display: none; }
     .pside { grid-row: 1; grid-column: 3; }
     .btns span { min-width: 28px; padding: 2px 2px; font-size: 9.5px; }
     .anim { grid-column: 1 / -1; max-width: 100%; }
@@ -678,6 +698,9 @@
       row lists every time with the state that came next (for a knockdown, the getup).
       Each card also gets a tech line with the game&rsquo;s tech timer, and each tech and knockdown says why it
       happened. See <b>Teching and the tech timer</b> below.</li>
+    <li><b>buffer</b>: each player card&rsquo;s press buffer, next to the buttons: the presses the game is still
+      holding for the next action, from the last 6 frames. See <b>Player cards</b> below. Shown only when the card
+      is wide enough (a full-screen desktop window).</li>
     <li><b>online names</b>: online names instead of in-game tags (online matches only).</li>
     <li><b>blast zones</b>: the stage's blast zones.</li>
   </ul>
@@ -688,6 +711,14 @@
     <li>The buttons light up while held, with a gold outline on the frame they were pressed. Point at one for its name;
       the shield and taunt buttons are split into one part per binding or direction.</li>
     <li>The coloured dot by a name changes that player's colour.</li>
+    <li>With <b>buffer</b> on, the list next to the buttons is the game&rsquo;s press buffer: the presses it is still
+      holding, newest at the top (0 is this frame, 5 is five frames ago). Jump and attack inputs look back all six
+      frames, so a press counts if it&rsquo;s at most 5 frames before the first frame you can act; one made 6 frames
+      before drops off the bottom just as that frame comes. A few checks look back less: the ledge options (jump, roll,
+      attack, special while hanging) only the newest 3, wall jumps and quick stick flicks 4 or fewer. The dashed lines
+      mark those cut-offs, and hovering over a slot&rsquo;s number says which checks can still read it. While hanging on
+      the ledge, a jump, roll, attack or special press below the first line is dimmed: too old for a ledge option. A press that gets used is struck through on the frame it
+      is used. A press used on the frame it&rsquo;s made never appears. Hidden on phones and in narrow cards.</li>
     <li>Etalus, Forsburn, Burnette, La Reina and Wrastor get the cooldown icon their in-game HUD shows, under the
       stocks: Etalus&rsquo;s icicle and Forsburn&rsquo;s clone (side special), Burnette&rsquo;s neutral special, La
       Reina&rsquo;s chair and Wrastor&rsquo;s slipstream. As in the game, the icon is dark with a ring while on cooldown and
@@ -803,6 +834,7 @@
   <label class="hint toggle"><input type="checkbox" id="showDI" checked> DI</label>
   <label class="hint toggle" title="The game's hit indicators: the crouch-cancel ring, the SDI arrow and the colour flashes on characters (the floorhug flash is one)"><input type="checkbox" id="showInd"> CC / FH</label>
   <label class="hint toggle" title="Tech and knockdown tags next to names, and short ticks for them under the timeline"><input type="checkbox" id="showTech"> techs</label>
+  <label class="hint toggle" title="Each card's press buffer: the presses the game is still holding for the next action (the last 6 frames)"><input type="checkbox" id="showBuf" checked> buffer</label>
   <label class="hint toggle"><input type="checkbox" id="showAnim" checked> anim names</label>
   <label class="hint toggle" title="Show online names instead of in-game tags (online matches only)"><input type="checkbox" id="showOnline"> online names</label>
   <label class="hint toggle" title="The stage's blast zones"><input type="checkbox" id="showBlast" checked> blast zones</label>
@@ -912,6 +944,7 @@ function load(doc, name) {
     return;
   }
   R = doc;
+  ibufLedgeState = null;     // the press buffer's LedgeHang id and input mask, read again from this file
   // entities owned by a character (Forsburn's clones) are drawn with the owner's
   // silhouettes, faded, and get no player card, DI lines or camera weight
   const byEntity = new Map(R.characters.map((c) => [c.entity, c]));
@@ -2968,6 +3001,7 @@ function buildHud() {
   mb.addEventListener("click", () => toggleMoves());
   hud.appendChild(mb); hud.classList.add("hasmoves");
   hud.classList.toggle("showtech", $("showTech").checked);   // the cards' tech line
+  hud.classList.toggle("showbuf", $("showBuf").checked);     // the cards' press buffer
   R.characters.filter((c) => !c.ownerChar).forEach((c, ci) => {
     const col = slotColor(c.slot);
     const card = document.createElement("div"); card.className = "pcard";
@@ -2985,13 +3019,13 @@ function buildHud() {
       '<input type="checkbox">Ghost</label><span class="gstep off" title="Frames behind (−) or ahead (+) of the current frame; ' +
       'the mouse wheel changes it too (Shift: 5 at a time)"><button type="button" data-d="-1" aria-label="One frame earlier">−</button>' +
       '<input type="text" inputmode="numeric" aria-label="Ghost frame offset"><button type="button" data-d="1" aria-label="One frame later">+</button>' +
-      '</span></div></div><div class="anim"></div><div class="anim lastdi"></div><div class="anim res"></div></div>' +
-      // right column: the tech line (the "techs" toggle) above the buttons, its space kept when off
-      '<div class="pside"><div class="tech"><span class="tmeter"><i></i></span><span class="tt"></span></div>' +
-      '<div class="btns">' + BUTTONS.map(([l, , parts, ov]) => parts
+      '</span></div><div class="ibuf" title="' + esc(IBUF_TITLE) + '"><ol>' + "<li></li>".repeat(6) + '</ol></div></div><div class="anim"></div><div class="anim lastdi"></div><div class="anim res"></div></div>' +
+      // right column: the buttons, then the tech line (the "techs" toggle) under them, its space kept when off
+      '<div class="pside"><div class="btns">' + BUTTONS.map(([l, , parts, ov]) => parts
         ? '<span class="split" title="' + esc(l) + '">' + parts.map(([pl, , pt]) => '<i title="' + esc(pt) + '">' + pl + "</i>").join("") +
           (ov ? '<b class="ov">' + ov + "</b>" : "") + "</span>"
-        : "<span" + (BTN_TITLES[l] ? ' title="' + esc(BTN_TITLES[l]) + '"' : "") + ">" + l + "</span>").join("") + "</div></div>";
+        : "<span" + (BTN_TITLES[l] ? ' title="' + esc(BTN_TITLES[l]) + '"' : "") + ">" + l + "</span>").join("") + "</div>" +
+      '<div class="tech"><span class="tmeter"><i></i></span><span class="tt"></span></div></div>';
     $("hud").appendChild(card);
     card.querySelector(".swatch").onclick = (e) => { e.stopPropagation(); openColorPicker(c, e.currentTarget); };
     ghostSetup(card, c);
@@ -2999,6 +3033,7 @@ function buildHud() {
       cv: card.querySelector("canvas"), anim: card.querySelector(".anim"), lastdi: card.querySelector(".lastdi"), res: card.querySelector(".res"),
       tech: card.querySelector(".tech"), techFill: card.querySelector(".tmeter i"), techText: card.querySelector(".tech .tt"),
       cd: cdSetup(card, c),
+      ibuf: [...card.querySelectorAll(".ibuf li")],
       lights: lightList(card) });
   });
 }
@@ -3122,8 +3157,72 @@ function updateHud() {
       el.classList.toggle("on", !!(held & bit));
       el.classList.toggle("press", !!(pressed & bit));
     }
+    ibufUpdate(c, h.ibuf, f);
     const gf = ghostFrame(c);              // the ghost frame's sticks, faint, under the current ones
     drawSticks(h.cv, c.sx[f], c.sy[f], c.cx[f], c.cy[f], h.col, gf == null ? null : [c.sx[gf], c.sy[gf], c.cx[gf], c.cy[gf]]);
+  }
+}
+// The press buffer on each card (the "buffer" toggle): the replay's InputHistory.InputsPressed,
+// all six slots newest first (input_buffer: timeline.py, LatestInputIndex then the ones
+// before it). Code (1.8.2.2): the buffered-input check sub_146894AC0 reads the newest slot and
+// the ones before it (6 slots for jump and attack, 3 for the ledge options, 4 / 3 / 2 for wall
+// jump and the flick checks; re_notes/characters/INPUT_BUFFER.md) and clears the
+// bit it uses. So a bit that is in slot k on the previous frame but gone from slot k + 1 now was
+// used this frame: drawn struck through in the accent colour. Observed: the ring moves one slot
+// per frame; a press used on the frame it's made never shows up in it.
+const IBUF_TITLE = "Press buffer: the presses the game is still holding, newest at the top (0 = this frame, 5 = five frames ago). " +
+  "Jump and attack inputs look back all six (ledge options only 3, wall jumps and flicks 4 or fewer); a press is used by the first action that can take it (struck through on that frame), " +
+  "or drops off the bottom. A press used on the frame it's made never shows here.";
+// [input name (INPUT_BITS), label, hover name]
+const IBUF_LABELS = [["attack", "A", "Attack"], ["special", "B", "Special"], ["strong", "St", "Strong"],
+  ["jump", "J", "Jump"], ["short_hop", "SH", "Short hop button"], ["full_hop", "FH", "Full hop button"],
+  ["grab", "G", "Grab"], ["shield", "Sh", "Shield (binding 1)"], ["shield2", "Sh2", "Shield (binding 2)"],
+  ["shield3", "Sh3", "Shield (binding 3)"], ["shield4", "Sh4", "Shield (binding 4)"], ["parry", "P", "Parry"],
+  ["stick_up", "↑", "Left stick up"], ["stick_down", "↓", "Left stick down"], ["stick_left", "←", "Left stick left"],
+  ["stick_right", "→", "Left stick right"],
+  ["flick_up", "f↑", "Left stick flick up"], ["flick_down", "f↓", "Left stick flick down"],
+  ["flick_left", "f←", "Left stick flick left"], ["flick_right", "f→", "Left stick flick right"],
+  ["cstick_up", "C↑", "C stick up"], ["cstick_down", "C↓", "C stick down"], ["cstick_left", "C←", "C stick left"],
+  ["cstick_right", "C→", "C stick right"],
+  ["taunt_up", "T↑", "Taunt up (d-pad up)"], ["taunt_down", "T↓", "Taunt down (d-pad down)"],
+  ["taunt_left", "T←", "Taunt left (d-pad left)"], ["taunt_right", "T→", "Taunt right (d-pad right)"],
+  ["all_taunt", "T", "All taunts"], ["walk", "W", "Walk"]];
+// which checks can reach each slot (call sites in the 1.8.2.2 exe, INPUT_BUFFER.md)
+const IBUF_REACH = ["read by every buffered check", "read by every buffered check",
+  "read by every check except the 2-frame flick checks",
+  "read by the 4- and 6-frame checks, not by the ledge options (3)",
+  "read only by the 6-frame checks (most actions), not by the ledge options (3), wall jump or the short flick checks (4 or fewer)",
+  "read only by the 6-frame checks (most actions), not by the ledge options (3), wall jump or the short flick checks (4 or fewer)"];
+// Code (1.8.2.2 RivalsCharacter_UpdateState, LedgeHang case): jump (with full / short hop),
+// stick up, flick up, C-stick up -> LedgeJumpStart; shield (all 4 bindings), parry -> LedgeRoll;
+// attack, strong -> LedgeAttack; special -> LedgeSpecial: each reads only the newest 3 slots
+const IBUF_LEDGE3 = ["jump", "full_hop", "short_hop", "stick_up", "flick_up", "cstick_up", "shield", "shield2", "shield3", "shield4",
+  "parry", "attack", "strong", "special"];
+let ibufLedgeMask = 0, ibufLedgeState = null;
+function ibufUpdate(c, lis, f) {
+  if (!lis || !lis.length) return;
+  const B = c.input_buffer, cur = B && B[f], prev = B && f > 0 ? B[f - 1] : null;
+  if (!cur) { lis.forEach((li, k) => { li.innerHTML = k ? "" : '<i></i>' + (B ? "" : "regenerate the JSON for the buffer"); }); return; }
+  if (ibufLedgeState === null) {
+    ibufLedgeMask = IBUF_LEDGE3.reduce((m, n) => m | (bitOf[n] || 0), 0);
+    const k = Object.keys(R.character_states || {}).find((s) => R.character_states[s] === "LedgeHang");
+    ibufLedgeState = k == null ? -1 : Number(k);
+  }
+  // the check on frame f runs in the state the character was in before it (the recorded state
+  // is the one after the frame), so the ledge rule applies when the previous frame was LedgeHang
+  const ledge = f > 0 && c.state[f - 1] === ibufLedgeState;
+  for (let k = 0; k < lis.length; k++) {
+    const now = cur[k] || 0, used = k > 0 && prev ? (prev[k - 1] || 0) & ~now : 0, show = now | used;
+    const old = ledge && k >= 3 ? now & ibufLedgeMask : 0;
+    let html = '<i title="Slot ' + k + ": " + IBUF_REACH[k] + '">' + k + "</i>";
+    for (const [n, l, t] of IBUF_LABELS) {
+      const b = bitOf[n] || 0;
+      if (!(b && show & b)) continue;
+      const cls = used & b ? "used" : old & b ? "old" : "";
+      html += "<b" + (cls ? ' class="' + cls + '"' : "") + ' title="' + esc(t + (used & b ? ": used this frame"
+        : old & b ? ": too old for a ledge option (they read only slots 0 to 2)" : "")) + '">' + l + "</b>";
+    }
+    lis[k].innerHTML = html;
   }
 }
 // ghost: [sx, sy, cx, cy] at the card's ghost frame, drawn at GHOST_ALPHA under the current sticks
@@ -3308,12 +3407,13 @@ $("optbtn").onclick = () => {
 })();
 $("scrub").oninput = (e) => { setFrame(Number(e.target.value)); };
 // overlay toggles (remembered per browser when storage is available)
-for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showInd", "showTech", "showAnim", "showOnline", "showBlast"]) {
+for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showInd", "showTech", "showBuf", "showAnim", "showOnline", "showBlast"]) {
   try { const v = localStorage.getItem("rr." + id); if (v !== null) $(id).checked = v === "1"; } catch (_) {}
   $(id).onchange = () => {
     try { localStorage.setItem("rr." + id, $(id).checked ? "1" : "0"); } catch (_) {}
     if (id === "showOnline" && R) { buildHud(); buildTicks(); updateHud(); }   // names on cards and ticks
     if (id === "showTech") $("hud").classList.toggle("showtech", $("showTech").checked);
+    if (id === "showBuf") $("hud").classList.toggle("showbuf", $("showBuf").checked);
     if (id === "showTech" && R) buildTicks();
     draw();
   };
@@ -3476,7 +3576,8 @@ function openNet() {
     const S = netRep.summary, f2 = (x) => (x == null || !isFinite(x) ? "-" : Math.round(x * 100) / 100);
     const M = R.network.match || {}, Sv = M.server || {};
     const where = [M.type_name && M.type_name !== "none" ? M.type_name[0].toUpperCase() + M.type_name.slice(1) : null,
-      Sv.queue, Sv.region, Sv.match_id ? "match " + Sv.match_id : null].filter(Boolean).join(" · ");
+      Sv.queue, Sv.region, Sv.server_ip ? "server " + Sv.server_ip : null,   // ServerMatchInfo.ServerIp (1.8.2.2 on)
+      Sv.match_id ? "match " + Sv.match_id : null].filter(Boolean).join(" · ");
     const Rs = R.result, plab = (sl) => { const c = (R.characters || []).find((x) => x.slot === sl && x.owner == null); return "P" + (sl + 1) + (c ? " " + String(c.character).replace(/^./, (x) => x.toUpperCase()) : ""); };
     const resText = !Rs ? "" : !Rs.finished ? "No result: the replay ends before the match finished." :
       (Rs.winner_slots.length ? Rs.winner_slots.map(plab).join(" and ") + " won" : "No winner recorded") +

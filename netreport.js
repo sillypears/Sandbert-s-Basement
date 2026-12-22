@@ -331,8 +331,13 @@
       const reg = S.region || log.server.region;
       rows.push(["Server region", reg + (okLog && log.location ? " (" + log.location + ")" : "")]);
     }
-    if (okLog && log.server) rows.push(["Server address", log.server.ip + ":" + log.server.port + " (from the game log)"]);
-    else if (R.network.online) rows.push(["Server address", log && !log.error ? "not found in the log" : "not in replays; add the game log for it"]);
+    // ServerMatchInfo.ServerIp (in the schema from 1.8.2.2, protocol adf941820a848e94): the address
+    // only, no port; the game log's line also has the port
+    if (S.server_ip) rows.push(["Server address", S.server_ip + (okLog && log.server ? (log.server.ip === S.server_ip ? ":" + log.server.port + " (port from the game log)" :
+      " (the game log's differs: " + log.server.ip + ":" + log.server.port + ")") : "") + " (replay: ServerMatchInfo.ServerIp)"]);
+    else if (okLog && log.server) rows.push(["Server address", log.server.ip + ":" + log.server.port + " (from the game log)"]);
+    else if (R.network.online) rows.push(["Server address", S.server_ip === "" ? "empty in this replay" + (log && !log.error ? " and not found in the log" : "; add the game log for it") :
+      log && !log.error ? "not found in the log" : "not in replays before 1.8.2.2; add the game log for it"]);
     if (okLog && log.regionPing != null) rows.push(["Ping to that region before the match", log.regionPing + " ms (matchmaking test, game log)"]);
     if (S.match_id) rows.push(["Match ID", S.match_id + (okLog && log.matchId && log.matchId !== S.match_id ? " (the log's nearest match ID differs: " + log.matchId + ")" : "")]);
     else if (okLog && log.matchId) rows.push(["Match ID", log.matchId + " (from the game log)"]);
