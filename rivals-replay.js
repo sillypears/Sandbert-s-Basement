@@ -1028,7 +1028,9 @@
           // the HUD cooldown (as timeline.py): Slipstream.TotalSlipstreamTimer, Chair.CooldownTimer
           hud_cd: plain(v.TotalSlipstreamTimer !== undefined ? v.TotalSlipstreamTimer : v.CooldownTimer),
           // Maypul's and Olympia's HUD prompts (as timeline.py)
-          orig_owner: plain(v.OriginalOwnerRivalEntityIndex), marked: plain(v.Marked), tethered: plain(v.MaypulAlreadyTethered) });
+          orig_owner: plain(v.OriginalOwnerRivalEntityIndex), marked: plain(v.Marked), tethered: plain(v.MaypulAlreadyTethered),
+          // each hurtbox capsule's live state (as timeline.py): [name, ERivalsHurtboxState, HurtboxActive 1/0]
+          hurt_info: (plain(v.HurtboxInfo) || []).filter(isPlainObj).map((h) => [h.HurtboxBoneName, h.HurtboxState, h.HurtboxActive ? 1 : 0]) });
       } else if (e.u16 >= 0 && "_SimulatedOrSpectatedPosition" in v) {
         const c = { slot: e.u16, character: name, entity: idx };
         // Forsburn's clones are character entities of their own; they name their owner
@@ -1048,6 +1050,8 @@
         c.state_flags = plain(v.StateFlags);   // as timeline.py: ERivalsCharacterStateFlag bits (debug only, not shown)
         // teching (as timeline.py, re_notes/hits/TECH.md)
         c.tech_timer = plain(v.TechLockoutTimer); c.can_tech = plain(get(v, ["HitData", "bCanTechGround"]));
+        // perfect shield (as timeline.py, re_notes/hits/PERFECT_SHIELD.md): PerfectShieldTimer, 5 on the hit
+        c.perfect_shield = plain(v.PerfectShieldTimer);
         // move list (as timeline.py): own attack, attack counter, entities touched, grab partner
         c.attack = plain(get(v, ["HitData", "Attack"])); c.attacks_performed = plain(v.AttacksPerformed);
         c.hit_list = plain(v.EntitiesHitDuringWindow); c.grab_partner = plain(get(v, ["HitData", "GrabPartnerEntityIndex"]));
@@ -1216,6 +1220,18 @@
         if (cur.oowners || (a.orig_owner ?? null) !== (a.owner ?? null)) (cur.oowners || (cur.oowners = cur.owners.slice(0, -1))).push(a.orig_owner ?? null);
         if (cur.marked || a.marked) (cur.marked || (cur.marked = new Array(cur.x.length - 1).fill(0))).push(a.marked == null ? null : (a.marked ? 1 : 0));
         if (cur.tethered || a.tethered != null) (cur.tethered || (cur.tethered = new Array(cur.x.length - 1).fill(null))).push(a.tethered == null ? null : (a.tethered ? 1 : 0));
+        // each hurtbox capsule's live state (as compact.py): only for articles that have one;
+        // hurt_names is the union of names seen, and each frame's hurt_states / hurt_active
+        // line up with it (null = not in that frame's list). A name listed twice keeps its first entry
+        const ahi = a.hurt_info || [];
+        if (ahi.length || cur.hurt_names) {
+          const names = cur.hurt_names || (cur.hurt_names = []);
+          for (const h of ahi) if (!names.includes(h[0])) names.push(h[0]);
+          const st = new Array(names.length).fill(null), act = new Array(names.length).fill(null), done = new Set();
+          for (const h of ahi) { const j = names.indexOf(h[0]); if (!done.has(j)) { done.add(j); st[j] = h[1]; act[j] = h[2]; } }
+          (cur.hurt_states || (cur.hurt_states = new Array(cur.x.length - 1).fill(null))).push(ahi.length ? st : null);
+          (cur.hurt_active || (cur.hurt_active = new Array(cur.x.length - 1).fill(null))).push(ahi.length ? act : null);
+        }
       }
       for (const c of f.characters) {
         // colour flashes: a new entry, or one whose countdown restarted
@@ -1246,6 +1262,7 @@
         put("state_flags", Number.isInteger(c.state_flags) ? c.state_flags : null);
         put("tech_timer", Number.isInteger(c.tech_timer) ? c.tech_timer : null);
         put("can_tech", typeof c.can_tech === "boolean" || typeof c.can_tech === "number" ? (c.can_tech ? 1 : 0) : null);
+        put("perfect_shield", Number.isInteger(c.perfect_shield) ? c.perfect_shield : null);
         put("attack", num(c.attack)); put("attacks_performed", num(c.attacks_performed));
         const hl = (Array.isArray(c.hit_list) ? c.hit_list : []).filter(isPlainObj).map((e) => e.EntityIndex ?? null);
         put("hit_list", hl.length ? hl : null); put("grab_partner", num(c.grab_partner));
