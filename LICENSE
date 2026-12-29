@@ -1,0 +1,63 @@
+Sandbert's Space
+Copyright (c) 2026 the Sandbert's Space authors
+
+This work is licensed under the
+    Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License
+    (CC BY-NC-SA 4.0).
+
+    Full legal code: https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+    Plain summary:   https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+The full legal code at the URL above is the authoritative text of this license. The
+summary below describes it but does not replace it.
+
+WHAT THIS COVERS
+    The viewer published at https://sandberts.space — the files deployed by this
+    project (index.html, the in-browser replay decoder, the character packs under
+    chars/, and the other site files listed in deploy.sh) — together with the
+    reverse-engineering research and the original recreations of shapes and UI that
+    they are built from.
+
+YOU ARE FREE TO
+    - Share: copy and redistribute the material in any medium or format.
+    - Adapt: remix, transform, and build upon the material.
+    The licensor cannot revoke these freedoms as long as you follow the terms.
+
+UNDER THESE TERMS
+    Attribution (BY)
+        You must give appropriate credit to "Sandbert's Space"
+        (https://sandberts.space), provide a link to this license, and indicate if
+        changes were made. You may do so in any reasonable manner, but not in any
+        way that suggests the licensor endorses you or your use.
+
+    NonCommercial (NC)
+        You may NOT use the material, or anything derived from it, for commercial
+        advantage or monetary compensation. This includes — but is not limited to —
+        selling it, placing it (or a derivative) behind a paywall, charging for
+        access, or running it as a paid product or service. If it is used, it must
+        be free.
+
+    ShareAlike (SA)
+        If you remix, transform, or build upon the material, you must distribute
+        your contributions — including the source — under this same license, so the
+        work (and anything built on it) stays free and open for anyone to see, use,
+        and build on.
+
+    No additional restrictions
+        You may not apply legal terms or technological measures that legally
+        restrict others from doing anything this license permits.
+
+NOTICES
+    No warranties are given. The license may not give you all of the permissions
+    necessary for your intended use (for example, publicity, privacy, or moral
+    rights may limit how you use the material).
+
+----------------------------------------------------------------------------------
+THIRD-PARTY RIGHTS (IMPORTANT)
+
+    RIVALS 2 and its characters, names, logos, and original game artwork are the
+    property of Aether Studios and/or its partners. This license covers ONLY the
+    original work of the Sandbert's Space authors described under "WHAT THIS COVERS"
+    above. It does NOT grant any rights to RIVALS 2 game assets or intellectual
+    property. This project is an unofficial, fan-made tool and is not affiliated
+    with, sponsored by, or endorsed by the owners of RIVALS 2.

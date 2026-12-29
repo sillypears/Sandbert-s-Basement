@@ -52,3 +52,11 @@ For this, I have an MCP plugin setup in IDA Pro 9.5 (I started this using IDA Pr
 Not everyone will agree with this. AI vegans have their justifications for their takes. E/acc have theirs. Make up your own mind based on actual information. No just with this, but with everything.  
 
 I'm just a rando on the internet who sometimes gets more out of digging into assembly code of a game than actually playing it. Hard stuck plat :)
+
+## License
+
+This work is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) — see [`LICENSE`](LICENSE).
+
+In short: use it, remix it, build on it — but **not for any commercial or monetary gain** (no selling, no paywalls). If you use it, it has to stay **free and open**: share your source under this same license, and **credit Sandbert's Space** (https://sandberts.space).
+
+This covers my original work only (the viewer code, the research, and the recreated shapes/UI). RIVALS 2 and its assets belong to Aether Studios; this is an unofficial fan tool, not affiliated with or endorsed by them.

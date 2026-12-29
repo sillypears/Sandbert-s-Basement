@@ -364,9 +364,12 @@
   #optbtn { display: none; }
   /* help: round "?" pinned to the controls' bottom-right corner (phones: Help in the ☰ menu) */
   #controls { position: relative; }
-  #controls .toggles { padding-right: 40px; }
+  #controls .toggles { padding-right: 150px; }
   #helpbtn { position: absolute; right: 16px; bottom: 10px; width: 28px; height: 28px; padding: 0; border-radius: 50%;
     font-weight: 700; font-size: 15px; line-height: 1; }
+  #liclink { position: absolute; right: 52px; bottom: 17px; color: var(--muted); text-decoration: none;
+    font-size: 11px; white-space: nowrap; }
+  #liclink:hover { text-decoration: underline; color: var(--text); }
   #helpmenu { display: none; }
   #helpdlg { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 18px 20px;
     border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); line-height: 1.45; }
@@ -484,7 +487,7 @@
     #optbtn { display: inline-block; margin-left: auto; }
     #controls .toggles { display: none; padding-right: 0; }
     #controls.opts .toggles { display: flex; }
-    #helpbtn { display: none; }
+    #helpbtn, #liclink { display: none; }
     #helpmenu { display: inline-block; }
     /* clock + frame counter as one line above the playback row */
     #controls { grid-template-columns: minmax(0, 1fr); }
@@ -844,6 +847,7 @@
   <label class="hint toggle" title="The stage's blast zones"><input type="checkbox" id="showBlast" checked> blast zones</label>
  </div>
  <button type="button" id="helpbtn" title="Controls and help (?)" aria-label="Help">?</button>
+ <a id="liclink" href="LICENSE" target="_blank" rel="license noopener" title="License: CC BY-NC-SA 4.0 &mdash; free &amp; non-commercial, derivatives must stay open &amp; credit Sandbert's Space. Unofficial fan tool, not affiliated with RIVALS 2 / Aether Studios.">LIC:&nbsp;CC&nbsp;BY-NC-SA</a>
 </div>
 <script src="rivals-replay.js"></script>
 <script src="builds/index.js"></script>
