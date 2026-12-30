@@ -968,6 +968,7 @@
       match_count: plain(v.MatchCount) ?? null,
       tourney: bool(plain(v.TourneyModeEnabled)),          // off keeps WinsRequired at 2
       wins_required: plain(v.WinsRequired) ?? null,
+      intangible_ledge_grabs: plain(get(v, ["GameplayModifiers", "NumIntangibleLedgeGrabs"])) ?? null,
       runback: bool(plain(v.bIsRunback)),
     };
     const notifications = [];
@@ -1052,6 +1053,10 @@
         c.tech_timer = plain(v.TechLockoutTimer); c.can_tech = plain(get(v, ["HitData", "bCanTechGround"]));
         // perfect shield (as timeline.py, re_notes/hits/PERFECT_SHIELD.md): PerfectShieldTimer, 5 on the hit
         c.perfect_shield = plain(v.PerfectShieldTimer);
+        // invincibility (as timeline.py, re_notes/hits/INVINCIBILITY.md): the two timers, ledge grabs since landing
+        c.intang = plain(v.IntangibilityFrames); c.invuln = plain(v.InvulnerabilityFrames);
+        c.ledge_grabs = plain(get(v, ["CollisionData", "ConsecutiveLedgeGrabs"]));
+        c.airdodge_angle = plain(get(v, ["MovementData", "AirDodgeAngle"]));   // degrees, 0 right, 90 up
         // move list (as timeline.py): own attack, attack counter, entities touched, grab partner
         c.attack = plain(get(v, ["HitData", "Attack"])); c.attacks_performed = plain(v.AttacksPerformed);
         c.hit_list = plain(v.EntitiesHitDuringWindow); c.grab_partner = plain(get(v, ["HitData", "GrabPartnerEntityIndex"]));
@@ -1263,6 +1268,8 @@
         put("tech_timer", Number.isInteger(c.tech_timer) ? c.tech_timer : null);
         put("can_tech", typeof c.can_tech === "boolean" || typeof c.can_tech === "number" ? (c.can_tech ? 1 : 0) : null);
         put("perfect_shield", Number.isInteger(c.perfect_shield) ? c.perfect_shield : null);
+        for (const k of ["intang", "invuln", "ledge_grabs"]) put(k, Number.isInteger(c[k]) ? c[k] : null);
+        put("airdodge_angle", typeof c.airdodge_angle === "number" ? rnd(c.airdodge_angle, 2) : null);
         put("attack", num(c.attack)); put("attacks_performed", num(c.attacks_performed));
         const hl = (Array.isArray(c.hit_list) ? c.hit_list : []).filter(isPlainObj).map((e) => e.EntityIndex ?? null);
         put("hit_list", hl.length ? hl : null); put("grab_partner", num(c.grab_partner));

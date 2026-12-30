@@ -691,6 +691,21 @@
       attack data: how often each was reached and how often it hit. &ldquo;No hitbox window reached&rdquo; counts uses that
       ended before any (hit out of it, grabbed or cancelled), and &ldquo;hit outside its hitbox windows&rdquo; counts hits from
       the move&rsquo;s projectile or article.</li>
+    <li><b>ledge inv</b>: outlines a character who can&rsquo;t be hit and puts a tag left of the name:
+      <span class="sw" style="border-color:#4fa3ff;background:rgba(79,163,255,0.22)"></span>INTANGIBLE (attacks pass through) or
+      <span class="sw" style="border-color:#5fd38d;background:rgba(95,211,141,0.25)"></span>INVULNERABLE. A number is the frames left on the
+      game&rsquo;s timer; no number means it comes from the current action (grabbing the ledge, a roll, an air dodge).
+      Hanging on the ledge gives 30 frames, for the first 3 ledge grabs before landing (&ldquo;ledge grab 2/3&rdquo;; the limit is a match setting).
+      NO LEDGE INVINCIBILITY means this grab gave none: it was past the limit, after being parried, or grabbed late out of an air dodge.
+      <br><b>Ledge bar</b> (top of the game view, same toggle): one cell per frame from each ledge grab until the character can act on the ground,
+      with the game&rsquo;s state names, filling up as the replay plays, with the frames spent in each. The strip under a cell is blue or green while they
+      can&rsquo;t be hit; &ldquo;hittable&rdquo; counts the cells without it. Frame 1 is the first frame of the grab. A wait on the ledge longer than
+      30 frames only gets cells for its last 30, but the count is the full one. &ldquo;Intangible lost on landing&rdquo; is
+      how many frames were still on the timer when the game cleared it. With two players on a ledge around the same time, each has a bar. The air dodge angle is measured from horizontal.
+      The bar stays for 90 frames after the run ends.
+      <br>The timer keeps running after letting go, through jumps, aerials and air dodges. It also covers landing, but the game sets it to 0
+      when Land, LandingLag or WaveLand ends, so frames left over from a ledgedash don&rsquo;t carry into the next grounded action.
+      Replays saved as JSON before this was added don&rsquo;t have the timers; regenerate them.</li>
     <li><b>PERFECT SHIELD</b> (always shown): the game counted a shield hit as a perfect shield. That is a hit in the
       first 4 frames of a shield started with a fresh shield press, or any hit while the perfect-shield timer from one is
       still running. The tag shows while that timer runs: it stays at 5 through the hitpause, then counts down. Replays
@@ -841,6 +856,7 @@
   <label class="hint toggle"><input type="checkbox" id="showDI" checked> DI</label>
   <label class="hint toggle" title="The game's hit indicators: the crouch-cancel ring, the SDI arrow and the colour flashes on characters (the floorhug flash is one)"><input type="checkbox" id="showInd"> CC / FH</label>
   <label class="hint toggle" title="Tech and knockdown tags next to names, and short ticks for them under the timeline"><input type="checkbox" id="showTech"> techs</label>
+  <label class="hint toggle" title="Shows a frame-by-frame bar for each ledge grab, and marks a character who can&#39;t be hit: an outline and a tag left of the name with the frames left on the timer (ledge grabs, dodges, techs, respawn)"><input type="checkbox" id="showInv"> ledge inv</label>
   <label class="hint toggle" title="Each card's press buffer: the presses the game is still holding for the next action (the last 6 frames)"><input type="checkbox" id="showBuf" checked> buffer</label>
   <label class="hint toggle"><input type="checkbox" id="showAnim" checked> anim names</label>
   <label class="hint toggle" title="Show online names instead of in-game tags (online matches only)"><input type="checkbox" id="showOnline"> online names</label>
@@ -974,6 +990,7 @@ function load(doc, name) {
   computeHits();
   computeMoves();
   computeTechs();
+  computeLedgeRuns();
   movesCi = 0; movesAtk = null; movesTech = null;
   buildHud();
   buildTicks();
@@ -1972,7 +1989,7 @@ function draw() {
   // characters: silhouette (from chars/<name>.js), ECB diamond, hitboxes
   const showSil = $("showSil").checked, showEcb = $("showEcb").checked, showHurt = $("showHurt").checked,
     showHit = $("showHit").checked, showAnim = $("showAnim").checked, showInd = $("showInd").checked,
-    showTech = $("showTech").checked;
+    showTech = $("showTech").checked, showInv = $("showInv").checked;
   const hitLabels = [];
   // Drawn in layers, not one character at a time: bodies, then hurtboxes, then (after
   // the articles) hitboxes, then labels, so a hitbox is never covered by the other
@@ -2027,6 +2044,8 @@ function draw() {
       if (minion) ctx.setLineDash([4 * d, 3 * d]);
       ctx.lineWidth = 1 * d; ctx.strokeStyle = minion ? col : "#0f1216"; ctx.stroke();
       ctx.setLineDash([]);
+      const iv = showInv ? invincibleAt(c, frame) : null;  // the "ledge inv" toggle
+      if (iv) { ctx.lineWidth = 3 * d; ctx.strokeStyle = INV_COL[iv.name]; ctx.stroke(); }
       drewSil = true;
     }
     v.drewSil = drewSil;
@@ -2110,6 +2129,17 @@ function draw() {
         ctx.textAlign = "center";
         ctx.font = 600 + " " + 13 * d + "px system-ui, sans-serif";
       }
+      // invincible (the "ledge inv" toggle), left of the name so it never covers the tags on the right
+      const inv = showInv ? invTag(c, frame) : null;
+      if (inv) {
+        ctx.font = 600 + " " + 13 * d + "px system-ui, sans-serif";
+        const rx = T.X(x) - ctx.measureText(nameTx).width / 2 - 8 * d;
+        ctx.font = 700 + " " + 11 * d + "px system-ui, sans-serif"; ctx.textAlign = "right";
+        const tw = ctx.measureText(inv.text).width;
+        ctx.fillStyle = "rgba(20,24,30,0.8)"; ctx.fillRect(rx - tw - 4 * d, ny - 11 * d, tw + 8 * d, 15 * d);
+        ctx.fillStyle = inv.col; ctx.fillText(inv.text, rx, ny);
+        ctx.textAlign = "center"; ctx.font = 600 + " " + 13 * d + "px system-ui, sans-serif";
+      }
       // tech / knockdown (the "techs" toggle): the replay's State is one of the Tech states,
       // or the character is in a knockdown (computeTechs)
       const tk = showTech && !fl && !ps ? techAt(c, frame) : null;
@@ -2127,7 +2157,7 @@ function draw() {
       const a = animAt(c, frame);
       if (a != null) {
         ctx.font = 11 * d + "px system-ui, sans-serif"; ctx.fillStyle = "#8c95a3";
-        const hgOv = hurtOverride(c.hurt_global ? c.hurt_global[frame] : null);
+        const hgOv = effectiveHurt(c, frame);
         const hgName = hgOv ? "  ·  " + hgOv : "";
         const win = c.window && c.window[frame] != null && pose && pose.att
           ? "  ·  " + ((pose.att.windows[c.window[frame]] || {}).name || "w" + c.window[frame]) + " " + (c.window_timer[frame] ?? "") : "";
@@ -2149,6 +2179,7 @@ function draw() {
     ctx.fillText(t, lx2, ly2 + 4 * d + near.length * 13 * d);
   }
   if ($("showDI").checked) R.characters.forEach((c, ci) => drawDI(c, ci, T, d));
+  if (showInv) drawLedgeBars(d);
 }
 // ---------------------------------------------------------------- DI
 // A hit = HitData.Damage increases. KnockbackVelocity is set on the hit frame
@@ -2277,6 +2308,190 @@ function flinchName(c, f) {
 function perfectShieldAt(c, f) {
   const v = c.perfect_shield ? c.perfect_shield[f] : null;
   return v != null && v > 0 ? v : 0;
+}
+// The state the game uses for the whole body on frame f (1.8.2.2 sub_146751E10, then
+// sub_146794710; re_notes/hits/INVINCIBILITY.md): the replay's GlobalHurtboxState, except that
+// InvulnerabilityFrames > 0 makes it Invulnerable and IntangibilityFrames > 0 makes it
+// Intangible. Parrying and Countering keep their own state. null = no override (Default).
+// JSONs saved before 2026-12-30 have no timers, so only GlobalHurtboxState counts there.
+function effectiveHurt(c, f) {
+  const g = hurtOverride(c.hurt_global ? c.hurt_global[f] : null);
+  const own = g === "Parrying" || g === "Countering";
+  if (g === "Invulnerable" || (!own && c.invuln && c.invuln[f] > 0)) return "Invulnerable";
+  if (g === "Intangible" || (!own && c.intang && c.intang[f] > 0)) return "Intangible";
+  return g;
+}
+const INV_COL = { Intangible: "#4fa3ff", Invulnerable: "#5fd38d" };   // as HURT_COL
+// { name, left }: left = frames on the timer, 0 when the state comes from the move or action itself
+function invincibleAt(c, f) {
+  const name = effectiveHurt(c, f);
+  if (!(name in INV_COL)) return null;
+  const t = name === "Invulnerable" ? c.invuln : c.intang;
+  return { name, left: (t && t[f]) || 0 };
+}
+// The tag's text. CollisionData.ConsecutiveLedgeGrabs counts ledge grabs since landing; LedgeHang
+// gives 30 intangible frames while it is <= the match's NumIntangibleLedgeGrabs (-1 = no limit),
+// A grab without it says why: StateInts[1] = 1 (sub_146757320: grabbed late out of an air dodge),
+// StateInts[0] = 1 (InitState LedgeGrab: bWasParried, which also puts the count over the limit),
+// or the count is over the limit.
+function invTag(c, f) {
+  const iv = invincibleAt(c, f), n = c.ledge_grabs ? c.ledge_grabs[f] : null;
+  const ch = (((R.network || {}).match || {}).states || {}).intangible_ledge_grabs;
+  let max = null; for (const [at, v] of ch || []) if (at <= f) max = v;
+  const lim = max != null && max >= 0 ? max : null;
+  const grab = n > 0 ? " · ledge grab " + n + (lim != null ? "/" + lim : "") : "";
+  if (iv) return { text: iv.name.toUpperCase() + (iv.left ? " " + iv.left : "") + grab, col: INV_COL[iv.name] };
+  const st = stateName(c.state ? c.state[f] : null), si = (c.state_ints && c.state_ints[f]) || [];
+  if (n == null || (st !== "LedgeGrab" && st !== "LedgeHang")) return null;
+  const why = si[1] === 1 ? " · late air dodge" : si[0] === 1 ? " · was parried" : lim != null && n > lim ? grab : null;
+  return why ? { text: "NO LEDGE INVINCIBILITY" + why, col: "#ff8f7a" } : null;
+}
+// ---------------------------------------------------------------- ledge bar
+// With the "ledge inv" toggle on: one cell per frame from a ledge grab to the first frame the
+// character can act on the ground, labelled with the replay's State name (Fastfall is Fall while
+// fast falling) and coloured by kind,
+// with a strip under it for the frames they can't be hit. Rules: re_notes/hits/INVINCIBILITY.md.
+const LEDGE_COL = { grab: "#54585f", hang: "#8a8f98", fall: "#62c462", ff: "#357a38", jump: "#2b93ab", dodge: "#b01f9b",
+  attack: "#c9c9c9", option: "#c98a2e", land: "#c0605f", other: "#6b4f8a" };
+// always in the legend, in this order; any other state a run goes through is added after them
+const LEDGE_MAIN = ["LedgeGrab", "LedgeHang", "Fall", "Fastfall", "DoubleJump", "AirDodge", "WaveLand"];
+const LEDGE_LAND = new Set(["Land", "LandingLag", "WaveLand"]);
+const LEDGE_STATE_CAT = { LedgeGrab: "grab", LedgeHang: "hang", FallStart: "fall", Fall: "fall", AirDodge: "dodge", Attack: "attack",
+  DoubleJump: "jump", DoubleJumpBackward: "jump", FullHop: "jump", FullHopBackward: "jump", ShortHop: "jump", ShortHopBackward: "jump",
+  WallJumpSquat: "jump", WallJump: "jump", LedgeJumpStart: "option", LedgeJump: "option", LedgeRoll: "option", LedgeStand: "option",
+  Land: "land", LandingLag: "land", WaveLand: "land" };
+const LEDGE_HIT = /^(Hitstun|Flinch|Grabbed|Thrown|Knockdown|Tech|WallBounce|CeilingBounce|ParryStun|ShieldStun|ShieldBreak)/;
+const LEDGE_HANG_SHOWN = 30, LEDGE_AIR_MAX = 120, LEDGE_KEEP = 90;
+function computeLedgeRuns() {
+  for (const c of R.characters) {
+    c.ledgeRuns = null;
+    if (c.ownerChar || !c.state || !c.state_flags || !c.intang) continue;
+    const n = R.frame_count, st = (f) => stateName(c.state[f]), out = [];
+    for (let g = 1; g < n; g++) {
+      const s0 = st(g);
+      if ((s0 !== "LedgeGrab" && s0 !== "LedgeHang") || st(g - 1) === "LedgeGrab" || st(g - 1) === "LedgeHang") continue;
+      const r = { start: g, act: null, end: g, why: null, cells: [], hang: 0, left: 0, cut: 0, angle: null };
+      let left = null, f = g;
+      for (; f < n; f++) {
+        const s = st(f), p = st(f - 1), ground = !!(c.grounded && c.grounded[f]);
+        if (!s || s === "Dead" || s === "Respawn") { r.why = "KO"; break; }
+        if (LEDGE_HIT.test(s)) { r.why = "hit"; break; }
+        const onLedge = s === "LedgeGrab" || s === "LedgeHang";
+        if (onLedge && left != null) { r.why = "regrab"; break; }
+        if (!onLedge && left == null) left = f;
+        // can act on the ground: StateFlags CanAttack (2) or CanJump (7) is on, or the landing / ledge
+        // action was already left for something else (acting on the first possible frame replaces it)
+        const done = f > left && c.grounded && c.grounded[f - 1] && s !== p && !LEDGE_LAND.has(s) && LEDGE_STATE_CAT[s] !== "option";
+        if (left != null && ground && (((c.state_flags[f] >> 2) & 1) || ((c.state_flags[f] >> 7) & 1) || done)) { r.act = f; break; }
+        if (left != null && !ground && f - left > LEDGE_AIR_MAX) { r.why = "still in the air"; break; }
+        if (r.angle == null && (s === "AirDodge" || s === "WaveLand") && s !== p && p !== "AirDodge" && c.airdodge_angle) {
+          // AirDodgeAngle is 0 for a neutral one too, so the speed has to be checked as well
+          if (c.vx && c.vy && !c.vx[f] && !c.vy[f]) r.angle = "neutral";
+          else if (c.airdodge_angle[f] != null) {
+            const e = Math.round(Math.asin(Math.sin(c.airdodge_angle[f] * Math.PI / 180)) * 180 / Math.PI);
+            r.angle = Math.abs(e) + "\u00b0" + (e < 0 ? " down" : e > 0 ? " up" : "");
+          }
+        }
+        if (s === "LedgeHang") r.hang++;
+        const cat = LEDGE_STATE_CAT[s] || "other";
+        const ff = cat === "fall" && fastFalling(c, f);
+        r.cells.push({ f, name: ff ? "Fastfall" : s, cat: ff ? "ff" : cat, inv: (invincibleAt(c, f) || {}).name || null });
+      }
+      if (r.act != null) {
+        // timer frames thrown away: UpdateStateTimer zeroes the timer on WaveLand's first actionable
+        // frame, OnStateExit after Land / LandingLag / LedgeJump
+        r.left = c.intang[r.act] || 0;
+        if (!r.left && LEDGE_LAND.has(st(r.act - 1))) r.cut = Math.max(0, c.intang[r.act - 1] - 1);
+      }
+      // a long wait on the ledge: only its last frames get cells, the count stays the real one
+      const drop = r.hang - LEDGE_HANG_SHOWN;
+      if (drop > 0) r.cells.splice(r.cells.findIndex((q) => q.cat === "hang"), drop);
+      r.end = r.act != null ? r.act : f;
+      if (r.cells.length) out.push(r);
+      g = Math.max(g, f - 1);
+    }
+    c.ledgeRuns = out;
+  }
+}
+function ledgeRunAt(c, f) {
+  let best = null;
+  for (const r of c.ledgeRuns || []) { if (r.start > f) break; if (f <= r.end + LEDGE_KEEP) best = r; }
+  return best;
+}
+// up to frame f, as the bar fills: { frames per state, frames before acting without invincibility }
+function ledgeCounts(c, r, f) {
+  const n = {}; let open = 0;
+  for (const q of r.cells) if (q.f <= f) { n[q.name] = (n[q.name] || 0) + 1; if (!q.inv) open++; }
+  if (n.LedgeHang) { n.LedgeHang = 0; for (let k = r.start; k <= Math.min(f, r.end - 1); k++) if (stateName(c.state[k]) === "LedgeHang") n.LedgeHang++; }
+  return { n, open };
+}
+function drawLedgeBars(d) {
+  const rows = R.characters.map((c) => [c, ledgeRunAt(c, frame)]).filter(([, r]) => r);
+  if (!rows.length) return;
+  const W = view.width / d, narrow = W < 1000, avail = W - (W < 700 ? 100 : 160), font = W < 700 ? "600 10px system-ui, sans-serif" : "600 12px system-ui, sans-serif",
+    lh = W < 700 ? 13 : 17;
+  ctx.save(); ctx.scale(d, d); ctx.textBaseline = "middle";
+  let y = 8;
+  for (const [c, r] of rows) {
+    const { n, open } = ledgeCounts(c, r, frame);
+    const cw = Math.min(22, avail / r.cells.length), bw = cw * r.cells.length, x0 = (W - bw) / 2;
+    ctx.font = font;
+    // legend: every state, with its frames so far (small views: only the ones reached)
+    const kind = { Fastfall: "ff", ...LEDGE_STATE_CAT };
+    const names = [...new Set([...LEDGE_MAIN, ...r.cells.map((q) => q.name)])];
+    const leg = names.filter((k) => !narrow || n[k]).map((k) => {
+      const t = k + " " + (n[k] || 0); return { t, col: LEDGE_COL[kind[k] || "other"], on: !!n[k], w: 15 + ctx.measureText(t).width + 14 };
+    });
+    const lines = [[]]; let lw = 0;
+    for (const l of leg) { if (lw + l.w > avail && lines[lines.length - 1].length) { lines.push([]); lw = 0; } lines[lines.length - 1].push(l); lw += l.w; }
+    // readouts, once playback has got there
+    const reached = r.act != null && frame >= r.act;
+    const parts = W < 700 && rows.length === 1 ? [] : [nameOf(c)];
+    if (reached) {
+      parts.push("actionable on frame " + (r.act - r.start + 1), ...(r.left ? [r.left + "f intangible left"] : r.cut ? [r.cut + "f intangible lost on landing"] : []));
+    } else if (r.act == null && frame >= r.end) parts.push(r.why ? "ended: " + r.why : "replay ended");
+    else parts.push("frame " + (frame - r.start + 1));
+    parts.push(open + "f hittable");
+    const dodged = r.angle != null && r.cells.some((q) => q.f <= frame && (q.cat === "dodge" || q.cat === "land"));
+    if (dodged) parts.push("air dodge " + r.angle);
+    let info = [parts.join("  \u00b7  ")];
+    if (ctx.measureText(info[0]).width > avail) info = [parts.slice(0, 2).join("  \u00b7  "), parts.slice(2).join("  \u00b7  ")];
+    const lineW = (l) => l.reduce((a, b) => a + b.w, -14);
+    const pw = Math.max(bw, ...lines.map(lineW), ...info.map((t) => ctx.measureText(t).width)) + 20;
+    const ph = lines.length * lh + 27 + info.length * (lh - 1) + 8;
+    ctx.fillStyle = "rgba(10, 13, 18, 0.78)"; ctx.fillRect((W - pw) / 2, y, pw, ph);
+    ctx.textAlign = "left"; let ty = y + 12;
+    for (const l of lines) {
+      let x = (W - lineW(l)) / 2;
+      for (const q of l) {
+        ctx.globalAlpha = q.on ? 1 : 0.4;
+        ctx.fillStyle = q.col; ctx.fillRect(x, ty - 5, 10, 10);
+        ctx.fillStyle = "#fff"; ctx.fillText(q.t, x + 15, ty); x += q.w;
+      }
+      ty += lh;
+    }
+    ctx.globalAlpha = 1; ty -= 6;
+    r.cells.forEach((q, i) => {
+      const x = x0 + i * cw, on = q.f <= frame, gap = cw > 5 ? 1 : 0;
+      ctx.fillStyle = on ? LEDGE_COL[q.cat] : "#232a34"; ctx.fillRect(x, ty, cw - gap, 16);
+      if (on && q.inv) { ctx.fillStyle = INV_COL[q.inv]; ctx.fillRect(x, ty + 18, cw - gap, 4); }
+      if (q.f === frame) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.strokeRect(x + 0.5, ty + 0.5, Math.max(1, cw - gap - 1), 15); }
+    });
+    // frames in each stretch, written in it (up to the current frame)
+    ctx.textAlign = "center"; ctx.font = "700 11px system-ui, sans-serif";
+    for (let i = 0; i < r.cells.length && r.cells[i].f <= frame;) {
+      let j = i; while (j < r.cells.length && r.cells[j].name === r.cells[i].name && r.cells[j].f <= frame) j++;
+      const k = r.cells[i].cat, t = String(k === "hang" ? n.LedgeHang : j - i);
+      if (ctx.measureText(t).width + 2 <= (j - i) * cw) {
+        ctx.fillStyle = k === "attack" || k === "hang" || k === "fall" ? "#111" : "#fff"; ctx.fillText(t, x0 + (i + j) / 2 * cw, ty + 8.5);
+      }
+      i = j;
+    }
+    ctx.font = font; ctx.fillStyle = "#fff"; ty += 33;
+    for (const t of info) { ctx.fillText(t, W / 2, ty); ty += lh - 1; }
+    y += ph + 6;
+  }
+  ctx.restore();
 }
 function deg(v) { return (Math.atan2(v[1], v[0]) * 180 / Math.PI + 360) % 360; }
 function angNorm(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
@@ -2566,7 +2781,7 @@ function hurtOverride(g) {
 function drawHurtboxes(c, f, pose, x, y, face, T, d) {
   const pack = RR.chars[c.pack || c.character], caps = pack.hurtboxes || [], ends = pose.A.hurt[pose.fi];
   if (!ends) return;
-  const g = hurtOverride(c.hurt_global ? c.hurt_global[f] : null);
+  const g = effectiveHurt(c, f);
   const per = {}, perA = {};
   // hurt_names is the union of names seen; null / missing = not in this frame's HurtboxInfo
   if (c.hurt_names && c.hurt_states && c.hurt_states[f]) c.hurt_names.forEach((n, i) => { const v = c.hurt_states[f][i]; if (v != null && !(n in per)) per[n] = v; });
@@ -3495,7 +3710,7 @@ $("optbtn").onclick = () => {
 })();
 $("scrub").oninput = (e) => { setFrame(Number(e.target.value)); };
 // overlay toggles (remembered per browser when storage is available)
-for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showInd", "showTech", "showBuf", "showAnim", "showOnline", "showBlast"]) {
+for (const id of ["follow", "showSil", "showHurt", "showEcb", "showHit", "showDI", "showInd", "showTech", "showInv", "showBuf", "showAnim", "showOnline", "showBlast"]) {
   try { const v = localStorage.getItem("rr." + id); if (v !== null) $(id).checked = v === "1"; } catch (_) {}
   $(id).onchange = () => {
     try { localStorage.setItem("rr." + id, $(id).checked ? "1" : "0"); } catch (_) {}
